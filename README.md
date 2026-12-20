@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/hawkff/openmedia/releases/latest">Download</a>
-  · Apple silicon · macOS 13 or later
+  · <a href="#install">Install</a> · Apple silicon · macOS 13 or later
 </p>
 
 <p align="center">
@@ -22,45 +22,93 @@ Keep album art beside your MacBook's notch. Click the cover to pause or
 resume, or click the animated bars to open the player. On a screen without a
 notch, the Notch style puts the player below the menu bar.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/widgets.png" width="640"
+       alt="Album art and animated bars beside the notch">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/banner.png" width="640"
+       alt="New track banner">
+</p>
+
 <p align="center">
   <img src="docs/screenshots/volume.png" width="640"
        alt="Volume meter on either side of the notch">
 </p>
 
-<details>
-<summary>More screenshots</summary>
-
 <p align="center">
-  <img src="docs/screenshots/widgets.png" width="640"
-       alt="Album art and animated bars beside the notch">
-  <img src="docs/screenshots/banner.png" width="640"
-       alt="New track banner">
   <img src="docs/screenshots/brightness.png" width="640"
        alt="Brightness meter below the notch">
+</p>
+
+<p align="center">
   <img src="docs/screenshots/headphones.png" width="640"
        alt="Battery levels for each AirPod and the case">
+</p>
+
+<p align="center">
   <img src="docs/screenshots/battery.png" width="640"
        alt="Mac battery level when you plug in">
 </p>
 
-<p align="center">
-  <img src="docs/screenshots/settings-popups.png" width="48%"
-       alt="Pop-up styles and preview">
-  <img src="docs/screenshots/settings-keys.png" width="48%"
-       alt="Volume and brightness key settings">
-  <img src="docs/screenshots/settings-now-playing.png" width="48%"
-       alt="Now Playing controls and notch widgets">
-  <img src="docs/screenshots/settings-alerts.png" width="48%"
-       alt="Headphone alerts and battery preview">
-</p>
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/settings-popups.png"
+           alt="Pop-up styles and preview">
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/settings-keys.png"
+           alt="Volume and brightness key settings">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/settings-now-playing.png"
+           alt="Now Playing controls and notch widgets">
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/settings-alerts.png"
+           alt="Headphone alerts and battery preview">
+    </td>
+  </tr>
+</table>
 
-</details>
+## Install
+
+Unzip `OpenMedia-arm64.zip` and drag OpenMedia to Applications.
+
+For a fresh install, you can also download the latest release and verify its
+checksum in Terminal:
+
+```sh
+(
+  set -eo pipefail
+  url=https://github.com/hawkff/openmedia/releases/latest/download
+  zip=OpenMedia-arm64.zip
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  cd "$tmp"
+  curl -fsSL "$url/$zip" -o "$zip"
+  curl -fsSL "$url/SHA256SUMS" | awk -v file="$zip" '$2 == file' |
+    shasum -a 256 -c -
+  ditto -x -k "$zip" .
+  mv -n OpenMedia.app /Applications/
+)
+```
+
+Apple hasn't notarized this build. If macOS blocks it and you trust the
+source, go to **System Settings → Privacy & Security → Open Anyway**.
+Alternatively, remove the quarantine flag from OpenMedia alone:
+
+```sh
+xattr -rd com.apple.quarantine /Applications/OpenMedia.app
+```
 
 ## Get started
-
-Unzip `OpenMedia-arm64.zip` and drag OpenMedia to Applications. Apple hasn't
-notarized this build. If macOS blocks it and you trust the download, open
-**System Settings → Privacy & Security** and click **Open Anyway**.
 
 On first launch, you'll see **Settings**. To get back there, click the
 waveform in the menu bar and choose **Settings**.

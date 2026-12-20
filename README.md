@@ -9,8 +9,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hawkff/openmedia/releases/latest">Download</a>
-  · <a href="#install">Install</a> · Apple silicon · macOS 13 or later
+  <a href="#install">Install from DMG</a>
+  · <a href="https://github.com/hawkff/openmedia/releases/latest">Releases</a>
+  · Apple silicon · macOS 13 or later
 </p>
 
 <p align="center">
@@ -79,25 +80,31 @@ notch, the Notch style puts the player below the menu bar.
 
 ## Install
 
-Unzip `OpenMedia-arm64.zip` and drag OpenMedia to Applications.
+[Download the DMG][dmg] and open it. Drag **OpenMedia** onto the
+**Applications** shortcut, then eject the disk image.
 
-For a fresh install, you can also download the latest release and verify its
-checksum in Terminal:
+[dmg]:
+https://github.com/hawkff/openmedia/releases/latest/download/OpenMedia-arm64.dmg
+
+For a fresh install in Terminal, this command downloads the same DMG and
+verifies its checksum. It won't replace an existing copy of OpenMedia.
 
 ```sh
-(
-  set -eo pipefail
-  url=https://github.com/hawkff/openmedia/releases/latest/download
-  zip=OpenMedia-arm64.zip
-  tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
-  cd "$tmp"
-  curl -fsSL "$url/$zip" -o "$zip"
-  curl -fsSL "$url/SHA256SUMS" | awk -v file="$zip" '$2 == file' |
-    shasum -a 256 -c -
-  ditto -x -k "$zip" .
-  mv -n OpenMedia.app /Applications/
-)
+/bin/bash <<'SH'
+set -eo pipefail
+url=https://github.com/hawkff/openmedia/releases/latest/download
+dmg=OpenMedia-arm64.dmg
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+curl -fsSL "$url/$dmg" -o "$dmg"
+curl -fsSL "$url/SHA256SUMS" | awk -v file="$dmg" '$2 == file' |
+  shasum -a 256 -c -
+hdiutil attach -readonly -nobrowse -mountpoint "$tmp/disk" "$dmg"
+trap 'hdiutil detach "$tmp/disk" && rm -rf "$tmp"' EXIT
+ditto disk/OpenMedia.app OpenMedia.app
+mv -n OpenMedia.app /Applications/
+SH
 ```
 
 Apple hasn't notarized this build. If macOS blocks it and you trust the

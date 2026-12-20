@@ -1,0 +1,15 @@
+{
+  "fill" : { "solid" : "srgb:0.03529,0.05882,0.21176,1.00000" },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name" : "Waveform.png",
+          "name" : "Waveform"
+        }
+      ]
+    }
+  ],
+  "supported-platforms" : { "squares" : "shared" }
+}

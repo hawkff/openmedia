@@ -1,0 +1,10 @@
+included:
+  - Sources
+  - Tests
+line_length:
+  warning: 150
+  error: 200
+identifier_name:
+  min_length: 1
+type_name:
+  min_length: 3

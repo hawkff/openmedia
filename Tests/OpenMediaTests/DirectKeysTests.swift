@@ -1,0 +1,64 @@
+import AppKit
+@testable import OpenMedia
+import Testing
+
+@MainActor
+struct DirectKeysTests {
+    @Test func menuLinkNamesMissingAccessAndStaysQuietWhileListening() {
+        #expect(DirectKeys.State.active.attention == nil)
+        #expect(DirectKeys.State.permission.attention == "Allow Accessibility Access…")
+        #expect(DirectKeys.State.unavailable.attention == "Check Key Handling…")
+        #expect(DirectKeys.State.off.attention == "Check Key Handling…")
+    }
+
+    @Test func onlySupportedMediaButtonsAndMatchingReleasesAreConsumed() {
+        var filter = LevelKeyFilter()
+        var steps = [Double]()
+        func handle(_ data: Int, subtype: Int = 8, flags: NSEvent.ModifierFlags = []) -> Bool {
+            filter.handle(subtype: subtype, data: data, modifiers: flags, resolve: { key in
+                guard !key.isDisplay else { return nil }
+                return { steps.append($0) }
+            }, enqueue: { $0($1) })
+        }
+        #expect(!handle(0x0000_0A00, subtype: 0))
+        #expect(!handle(0x0000_0A00, flags: .option))
+        #expect(!handle(0x0000_0A01))
+        #expect(!handle(0x0000_0B00))
+        #expect(!handle(0x0002_0A00))
+        #expect(!handle(0x0010_0A00))
+        #expect(!handle(0x0000_0A00, flags: .command))
+        #expect(handle(0x0000_0A00))
+        #expect(handle(0x0000_0A01, flags: [.option, .shift]))
+        #expect(handle(0x0000_0B00))
+        #expect(!handle(0x0000_0B00))
+        #expect(handle(0x0001_0A00))
+        #expect(handle(0x0001_0B00))
+        #expect(steps == [0.0625, 0.015625, -0.0625])
+    }
+
+    @Test func appKitSystemEventRoundTripsThroughCoreGraphicsWithoutPosting() throws {
+        let button = try #require(NSEvent.otherEvent(
+            with: .systemDefined, location: .zero, modifierFlags: [.shift, .option], timestamp: 0,
+            windowNumber: 0, context: nil, subtype: 8, data1: 0x0003_0A00, data2: -1
+        )?.cgEvent)
+        var filter = LevelKeyFilter()
+        var delta = 0.0
+        let consumed = filter.handle(button, resolve: { key in
+            guard key == .dimmer else { return nil }
+            return { delta = $0 }
+        }, enqueue: { $0($1) })
+        #expect(consumed && delta == -0.015625)
+    }
+
+    @Test func muteRepeatNeverTogglesTwice() {
+        var filter = LevelKeyFilter()
+        var toggles = 0
+        for data in [0x0007_0A00, 0x0007_0A01, 0x0007_0B00] {
+            let handled = filter.handle(subtype: 8, data: data, modifiers: [], resolve: { _ in
+                { _ in toggles += 1 }
+            }, enqueue: { $0($1) })
+            #expect(handled)
+        }
+        #expect(toggles == 1)
+    }
+}

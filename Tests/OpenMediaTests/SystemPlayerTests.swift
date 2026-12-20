@@ -1,0 +1,108 @@
+import Foundation
+@testable import OpenMedia
+import PlayerBridge
+import Testing
+
+struct SystemPlayerTests {
+    private let metadata = #"""
+    {"processIdentifier":42,"bundleIdentifier":"test.helper","parentApplicationBundleIdentifier":"test.player",
+     "title":"Track","artist":"Artist","album":"Album","playing":true,"durationMicros":91000000,"elapsedTimeMicros":12500000,
+     "supportedCommands":[{"id":1,"enabled":true},{"id":4,"enabled":false},{"id":5,"enabled":true}]}
+    """#
+
+    @Test func activeClientMatchesByParentOrBundleAndCannotLeakIntoOtherFilters() throws {
+        let data = Data(metadata.utf8)
+        let event = Data(#"{"type":"data","diff":false,"payload":\#(metadata)}"#.utf8)
+        let live = try #require(try SystemPlayer.decode(data, event: false, source: .automatic, customID: nil))
+        #expect(live.client?.pid == 42 && live.time?.duration == 91 && live.time?.elapsed == 12.5)
+        for identifier in ["test.player", "test.helper"] {
+            let item = try SystemPlayer.decode(event, event: true, source: .custom, customID: identifier)
+            #expect(item?.id == live.id)
+        }
+        let desktop = Data(metadata.replacingOccurrences(of: "test.player", with: "com.github.th-ch.youtube-music").utf8)
+        #expect(try SystemPlayer.decode(desktop, event: false, source: .youtubeMusic, customID: nil) != nil)
+        #expect(try SystemPlayer.decode(event, event: true, source: .youtubeMusic, customID: nil) == nil)
+        #expect(try SystemPlayer.decode(event, event: true, source: .custom, customID: "another.app") == nil)
+        #expect(try SystemPlayer.decode(data, event: false, source: .music, customID: nil) == nil)
+        let changed = Data(metadata.replacingOccurrences(of: "test.player", with: "test.browser").utf8)
+        #expect(try SystemPlayer.decode(changed, event: false, source: .youtubeMusic, customID: nil) == nil)
+        let browser = try SystemPlayer.decode(changed, event: false, source: .automatic, customID: nil)
+        #expect(browser?.id != live.id)
+        #expect(browser?.change(from: live) == .track)
+    }
+
+    @Test func playersWithoutABundleIdentifierShowOnlyInAutomatic() throws {
+        let bare = Data(#"{"processIdentifier":7,"title":"Clip","playing":true,"supportedCommands":[{"id":1,"enabled":true}]}"#.utf8)
+        let item = try #require(try SystemPlayer.decode(bare, event: false, source: .automatic, customID: nil))
+        #expect(item.client == SystemClient(pid: 7, bundle: nil, parent: nil) && item.allows(.playPause))
+        #expect(try SystemPlayer.decode(bare, event: false, source: .youtubeMusic, customID: nil) == nil)
+        #expect(try SystemPlayer.decode(bare, event: false, source: .custom, customID: "test.player") == nil)
+        let empty = #"{"processIdentifier":7,"bundleIdentifier":"","parentApplicationBundleIdentifier":"","title":"Clip","playing":true}"#
+        #expect(try SystemPlayer.decode(Data(empty.utf8), event: false, source: .automatic, customID: nil)?.client == item.client)
+        let other = Data(#"{"processIdentifier":8,"title":"Clip","playing":true}"#.utf8)
+        #expect(try SystemPlayer.decode(other, event: false, source: .automatic, customID: nil)?.id != item.id)
+    }
+
+    @Test func sameTitleOnTheSamePlayerCanStillBeADifferentTrack() throws {
+        func sample(_ id: String) throws -> PlayingTrack? {
+            let item = metadata.replacingOccurrences(of: "\"Track\"", with: "\"Track\",\"contentItemIdentifier\":\"\(id)\"")
+            return try SystemPlayer.decode(Data(item.utf8), event: false, source: .automatic, customID: nil)
+        }
+        let first = try sample("first")
+        let second = try sample("second")
+        #expect(second?.change(from: first) == .track)
+    }
+
+    @Test func explicitTransportHonorsTheReportedCapabilitiesAndDuration() throws {
+        let item = try #require(try SystemPlayer.decode(Data(metadata.utf8), event: false, source: .automatic, customID: nil))
+        #expect(try SystemPlayer.arguments(.playPause, track: item, position: 0) == ["send", "1"])
+        #expect(try SystemPlayer.arguments(.previous, track: item, position: 0) == ["send", "5"])
+        #expect(!item.allows(.next))
+        #expect(!item.allows(.repeatOne))
+        #expect(try SystemPlayer.arguments(.seekTo, track: item, position: 12.5) == ["seek", "12500000"])
+        #expect(throws: SystemPlayer.Failure.self) { try SystemPlayer.arguments(.seekTo, track: item, position: 200) }
+        var toggleOnly = item
+        toggleOnly.commands = [2]
+        #expect(!toggleOnly.allows(.playPause))
+    }
+
+    @Test func missingOrUnusableDataDoesNotCreateATrack() throws {
+        for string in ["null", "{}", #"{"title":"Something","playing":true}"#] {
+            #expect(try SystemPlayer.decode(Data(string.utf8), event: false, source: .automatic, customID: nil) == nil)
+        }
+        let diff = Data(#"{"type":"data","diff":true,"payload":{}}"#.utf8)
+        #expect(throws: SystemPlayer.Failure.self) {
+            try SystemPlayer.decode(diff, event: true, source: .automatic, customID: nil)
+        }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["OPENMEDIA_TEST_APP"] != nil))
+    func packagedAdapterReturnsDecodableDataEvenWhenIdle() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["OPENMEDIA_TEST_APP"])
+        let bundle = try #require(Bundle(path: path))
+        for arguments in [PlayerAdapter.snapshot, PlayerAdapter.updates] {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    for try await data in try PlayerAdapter.run(arguments, bundle: bundle) {
+                        _ = try SystemPlayer.decode(data, event: arguments == PlayerAdapter.updates, source: .automatic, customID: nil)
+                        return
+                    }
+                    throw SystemPlayer.Failure.invalidResponse
+                }
+                group.addTask {
+                    try await Task.sleep(for: .seconds(8))
+                    throw SystemPlayer.Failure.unavailable
+                }
+                defer { group.cancelAll() }
+                try await group.next()
+            }
+        }
+    }
+
+    @Test func progressUsesTheReportedPlaybackRate() throws {
+        let now = Date()
+        let time = try #require(TrackTime(elapsed: 10, duration: 60, sampled: now, rate: 1.5))
+        #expect(time.position(at: now.addingTimeInterval(4), playing: true) == 16)
+        #expect(time.position(at: now.addingTimeInterval(4), playing: false) == 10)
+    }
+}

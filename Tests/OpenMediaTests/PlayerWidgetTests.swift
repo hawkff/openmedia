@@ -1,0 +1,102 @@
+import AppKit
+@testable import OpenMedia
+import OpenMediaCore
+import Testing
+
+@MainActor
+struct PlayerWidgetTests {
+    @Test func clickableArtworkTracksTheSelectedSideAndNeverCoversTheCamera() throws {
+        let camera = try #require(CameraHousing(
+            left: CGRect(x: 0, y: 924, width: 645.5, height: 32),
+            right: CGRect(x: 824.5, y: 924, width: 645.5, height: 32)
+        ))
+        for leading in NotchWidget.allCases {
+            for trailing in NotchWidget.allCases {
+                let style = PlayerStyle(leading: leading, trailing: trailing)
+                let hits = style.slots(around: camera).filter(\.widget.isCover).map(\.frame)
+                #expect(hits.count == [leading, trailing].filter(\.isCover).count)
+                for hit in hits {
+                    #expect(!hit.intersects(camera.rect))
+                    #expect(style.frame(around: camera).contains(hit))
+                    #expect(hit.width == 38 && hit.height == 32)
+                    #expect(hit.maxY == camera.rect.maxY)
+                }
+            }
+        }
+    }
+
+    @Test func artworkButtonTracksVisibilityAndDispatchesToTheDisplayedPlayer() async throws {
+        let screen = try #require(NSScreen.main)
+        let top = screen.frame.maxY - 32
+        let width = screen.frame.width / 2 - 89.5
+        let camera = try #require(CameraHousing(
+            left: CGRect(x: screen.frame.minX, y: top, width: width, height: 32),
+            right: CGRect(x: screen.frame.midX + 89.5, y: top, width: width, height: 32)
+        ))
+        let hud = HUDPresenter(cameraHousing: { _ in camera })
+        let hover = NotchHover()
+        let player = PlaybackController(resolve: { _ in 12 }, perform: { _, _, _, _, _, _ in .preview })
+        player.select(.music)
+        defer { hover.stop(); player.select(.off); hud.stop() }
+        for _ in 0 ..< 100 where player.track == nil { try await Task.sleep(for: .milliseconds(10)) }
+        hover.update(player: player, policy: .active, dock: true, expand: false, hud: hud)
+        for _ in 0 ..< 100 where hover.panel == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let strip = try #require(hover.panel)
+        let child = try #require(strip.childWindows?.first)
+        try await Task.sleep(for: .milliseconds(260))
+        #expect(hover.panel === strip)
+        #expect(strip.ignoresMouseEvents && !child.ignoresMouseEvents && child.isVisible)
+        #expect(child.frame.maxX <= camera.rect.minX + 0.5)
+        #expect(child.frame.maxY == camera.rect.maxY)
+        let button = try #require(child.contentView as? NSButton)
+        let action = try #require(button.action)
+        #expect(NSApp.sendAction(action, to: button.target, from: button))
+        #expect(player.sending)
+        hover.stop()
+        #expect(!child.isVisible && !strip.isVisible)
+    }
+
+    @Test func coverActionsDoNotHideUnrelatedTrackChanges() {
+        var before = PlayingTrack.preview
+        before.client = SystemClient(pid: 88, bundle: "test.music", parent: nil)
+        var pause = PlayingTrack(id: "new", title: before.title, artist: before.artist, album: before.album, playing: false)
+        pause.client = before.client
+        pause.time = before.time
+        #expect(pause.confirmsCoverPress(on: before))
+        let metadata = PlayingTrack(
+            id: "intermediate", title: before.title, artist: before.artist, album: before.album,
+            playing: true, time: before.time, client: before.client
+        )
+        #expect(metadata.confirmsCoverPress(on: before))
+        let replacement = PlayingTrack(id: "2", title: "Next", artist: "", album: "", playing: false, client: before.client)
+        #expect(!replacement.confirmsCoverPress(on: before))
+        #expect(!before.confirmsCoverPress(on: before))
+    }
+
+    @Test func speakerShowsOnlyTheWavesForTheCurrentLevel() {
+        #expect(AudioSnapshot.volumeSymbol(0) == "speaker.slash.fill")
+        #expect(AudioSnapshot.volumeSymbol(0.31) == "speaker.wave.1.fill")
+        #expect(AudioSnapshot.volumeSymbol(0.5) == "speaker.wave.2.fill")
+        #expect(AudioSnapshot.volumeSymbol(1) == "speaker.wave.3.fill")
+    }
+
+    @Test func customPlayerAndAlertSettingsPersistWithoutOptingInOnLaunch() throws {
+        let suite = "dev.openmedia.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.playerSource == .off)
+        #expect(!settings.alertPreferences.headphones && !settings.alertPreferences.battery)
+        settings.playerSource = .custom
+        settings.customPlayerID = "test.player"
+        settings.playerStyle.leading = .bars
+        settings.playerStyle.trailing = .vinyl
+        settings.alertPreferences.lowBattery = true
+        let restored = AppSettings(defaults: defaults)
+        #expect(restored.customPlayerID == "test.player" && restored.playerSource == .custom)
+        #expect(restored.playerStyle.leading == .bars && restored.playerStyle.trailing == .vinyl)
+        restored.resetAppearanceAndPlayer()
+        #expect(restored.playerStyle == PlayerStyle() && restored.customPlayerID == nil)
+        #expect(restored.alertPreferences.lowBattery)
+    }
+}

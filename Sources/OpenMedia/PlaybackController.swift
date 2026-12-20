@@ -1,0 +1,322 @@
+import AppKit
+import Combine
+import PlayerBridge
+
+private actor PlayerConnection {
+    static let shared = PlayerConnection()
+
+    func perform(
+        _ action: OMPlayerAction, source: PlayerSource, pid: pid_t, track: (id: String, position: Double), ask: Bool
+    ) async throws -> PlayingTrack? {
+        try Task.checkCancellation()
+        guard let id = source.bundleID, NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == id else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: -600)
+        }
+        let result = try OMPlayerBridge.perform(action, pid: pid, previousTrack: track.id, position: track.position, askAccess: ask)
+        guard let title = result["title"] as? String, let identity = result["id"] as? String else { return nil }
+        return PlayingTrack(
+            id: identity, title: title, artist: result["artist"] as? String ?? "", album: result["album"] as? String ?? "",
+            playing: result["playing"] as? Bool ?? false, artwork: (result["artwork"] as? Data).flatMap(SpotifyArtwork.thumbnail),
+            artworkURL: (result["artworkURL"] as? String).flatMap(URL.init(string:)),
+            time: TrackTime(elapsed: result["elapsed"] as? Double, duration: result["duration"] as? Double)
+        )
+    }
+}
+
+@MainActor
+final class PlaybackController: ObservableObject {
+    typealias Perform = @Sendable (OMPlayerAction, PlayerSource, pid_t, String, Double, Bool) async throws -> PlayingTrack?
+    @Published private(set) var track: PlayingTrack?
+    @Published private(set) var message = "Now Playing is off."
+    @Published private(set) var needsAccess = false
+    @Published private(set) var sending = false
+    @Published private(set) var commandError: String?
+    @Published private(set) var source = PlayerSource.off
+    private var customID: String?
+    private var systemCommand: Task<Void, Never>?
+    private(set) var pid: pid_t?
+    private var downloadsEnabled = false
+    private var coverTask: Task<Void, Never>?
+    private var requestedCover: URL?
+    private let download: @Sendable (URL) async -> Data?
+    private let coverRetryDelay: Duration
+    private var artworkRetry = ContinuousClock.now
+    private var task: Task<Void, Never>?
+    private let perform: Perform
+    private let resolve: (PlayerSource) -> pid_t?
+    var onChange: ((PlaybackChange) -> Void)?
+    var onClear: (() -> Void)?
+
+    init(
+        coverRetryDelay: Duration = .seconds(30),
+        download: @escaping @Sendable (URL) async -> Data? = { await SpotifyArtwork.download($0) },
+        resolve: @escaping (PlayerSource) -> pid_t? = { source in
+            source.bundleID.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first?.processIdentifier }
+        },
+        perform: @escaping Perform = { action, source, pid, previous, position, ask in
+            try await PlayerConnection.shared.perform(action, source: source, pid: pid, track: (previous, position), ask: ask)
+        }
+    ) {
+        self.coverRetryDelay = coverRetryDelay
+        self.download = download
+        self.resolve = resolve
+        self.perform = perform
+    }
+
+    func select(_ newSource: PlayerSource, customBundleID: String? = nil) {
+        let filter = newSource == .custom ? customBundleID : nil
+        guard source != newSource || customID != filter else { return }
+        task?.cancel()
+        systemCommand?.cancel()
+        customID = filter
+        source = newSource
+        clear()
+        needsAccess = false
+        sending = false
+        message = source == .off ? "Now Playing is off." : "Looking for \(source.rawValue)…"
+        if source.usesSystemPlayer {
+            observeSystem()
+        } else if source != .off {
+            observe()
+        }
+    }
+
+    func connect() {
+        guard source != .off, !sending else { return }
+        if source.usesSystemPlayer { observeSystem() } else { observe(ask: true) }
+    }
+
+    func send(_ action: OMPlayerAction) {
+        guard action != .read, action != .seekTo, let pid, let track, !sending else { return }
+        if source.usesSystemPlayer {
+            sendSystem(action, expected: track)
+        } else if resolve(source) == pid {
+            observe(command: action, expectedPID: pid)
+        }
+    }
+
+    func seek(to position: Double, trackID: String) {
+        guard let pid, !sending, let track, track.id == trackID,
+              let time = track.time, position.isFinite, (0 ... time.duration).contains(position) else { return }
+        if source.usesSystemPlayer {
+            sendSystem(.seekTo, expected: track, position: position)
+        } else if resolve(source) == pid {
+            observe(command: .seekTo, expectedPID: pid, position: position)
+        }
+    }
+
+    func allowSpotifyArtwork(_ allowed: Bool) {
+        guard allowed != downloadsEnabled else { return }
+        downloadsEnabled = allowed
+        if !allowed, source == .spotify {
+            track?.artwork = nil
+        }
+        updateCover()
+    }
+
+    private func updateCover() {
+        let url = downloadsEnabled && source == .spotify ? track?.artworkURL : nil
+        guard url != requestedCover else { return }
+        cancelCover()
+        guard let url, SpotifyArtwork.allowed(url), let id = track?.id else { return }
+        requestedCover = url
+        coverTask = Task { [weak self, download, coverRetryDelay] in
+            for attempt in 0 ..< 2 {
+                if attempt > 0 {
+                    do { try await Task.sleep(for: coverRetryDelay) } catch { return }
+                }
+                guard !Task.isCancelled else { return }
+                if let bytes = await download(url) {
+                    guard let self, !Task.isCancelled, downloadsEnabled, source == .spotify,
+                          requestedCover == url, track?.id == id else { return }
+                    track?.artwork = bytes
+                    return
+                }
+            }
+        }
+    }
+
+    private func cancelCover() {
+        coverTask?.cancel()
+        coverTask = nil
+        requestedCover = nil
+    }
+
+    private func clear() {
+        if source.usesSystemPlayer {
+            systemCommand?.cancel()
+            sending = false
+        }
+        commandError = nil
+        cancelCover()
+        pid = nil
+        track = nil
+        onClear?()
+    }
+
+    private func performCommand(_ action: OMPlayerAction, pid: pid_t, position: Double) async throws {
+        guard let track else { return }
+        if action == .playPause {
+            // The player can change between polls. Never turn a stale Pause into Play.
+            guard let live = try await perform(.read, source, pid, track.id, 0, false),
+                  !Task.isCancelled, resolve(source) == pid, live.change(from: track) == nil else { return }
+        }
+        _ = try await perform(action, source, pid, track.id, position, false)
+    }
+
+    private func observe(ask: Bool = false, command: OMPlayerAction = .read, expectedPID: pid_t? = nil, position: Double = 0) {
+        task?.cancel()
+        sending = command != .read || ask
+        task = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            if let expectedPID, resolve(source) == expectedPID {
+                commandError = nil
+                do {
+                    try await performCommand(command, pid: expectedPID, position: position)
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    if [-1708, -10006].contains((error as NSError).code) {
+                        commandError = "This player does not allow that command for the current track."
+                    } else if !handle(error) {
+                        return
+                    }
+                }
+            }
+            var requestAccess = ask
+            while !Task.isCancelled {
+                let keepPolling = await refresh(ask: requestAccess)
+                guard !Task.isCancelled else { return }
+                requestAccess = false
+                sending = false
+                guard keepPolling else { return }
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            }
+        }
+    }
+
+    private func refresh(ask: Bool) async -> Bool {
+        guard let running = resolve(source) else {
+            if track != nil {
+                clear()
+            }
+            message = "Open \(source.rawValue) and play a track."
+            return true
+        }
+        do {
+            let previous = running == pid ? track : nil
+            let retryArtwork = source == .music && previous?.artwork == nil && ContinuousClock.now >= artworkRetry
+            let next = try await perform(.read, source, running, retryArtwork ? "" : previous?.id ?? "", 0, ask)
+            guard !Task.isCancelled, resolve(source) == running else { return true }
+            needsAccess = false
+            if let next {
+                let current = running == pid ? track : nil
+                pid = running
+                update(next, previous: current, retryArtwork: retryArtwork)
+            } else {
+                if track != nil {
+                    clear()
+                }
+                message = "No track in \(source.rawValue)."
+            }
+            return true
+        } catch {
+            guard !Task.isCancelled else { return false }
+            return handle(error)
+        }
+    }
+
+    private func update(_ item: PlayingTrack, previous: PlayingTrack?, retryArtwork: Bool) {
+        var next = item
+        if previous?.id == next.id, previous?.artworkURL == next.artworkURL, next.artwork == nil {
+            next.artwork = previous?.artwork
+        }
+        if retryArtwork || previous?.id != next.id {
+            artworkRetry = .now + .seconds(30)
+        }
+        guard next.needsUpdate(from: previous) else { return }
+        if previous?.id != next.id {
+            commandError = nil
+            cancelCover()
+        }
+        track = next
+        updateCover()
+        message = next.playing ? "Playing" : "Paused"
+        if let change = next.change(from: previous) {
+            onChange?(change)
+        }
+    }
+
+    private func handle(_ error: Error) -> Bool {
+        clear()
+        sending = false
+        let code = (error as NSError).code
+        needsAccess = code == -1743 || code == -1744
+        if [-600, -609, -1712, -1728].contains(code) {
+            message = "Waiting for \(source.rawValue) to respond…"
+            return true
+        }
+        AppDiagnostic.record("Player connection failed (code \(code))")
+        message = needsAccess
+            ? "Allow OpenMedia to control \(source.rawValue) in System Settings › Privacy & Security › Automation."
+            : "\(source.rawValue) did not respond. Open the player and reconnect."
+        return false
+    }
+}
+
+extension PlaybackController {
+    var activeBundleID: String? { track?.client?.parent ?? track?.client?.bundle ?? source.bundleID }
+
+    private func observeSystem() {
+        task?.cancel()
+        guard source != .custom || customID?.isEmpty == false else {
+            message = "Choose an app that publishes to Now Playing."
+            return
+        }
+        let source = source
+        let filter = customID
+        message = "Waiting for macOS Now Playing."
+        task = Task { [weak self] in
+            do {
+                for try await data in try PlayerAdapter.run(PlayerAdapter.updates) {
+                    let next = try await Self.decodeUpdate(data, source: source, customID: filter)
+                    guard !Task.isCancelled, let self else { return }
+                    if let next, let client = next.client {
+                        let previous = track
+                        if next.change(from: previous) != nil {
+                            systemCommand?.cancel()
+                            sending = false
+                            commandError = nil
+                        }
+                        pid = client.pid
+                        update(next, previous: previous, retryArtwork: false)
+                    } else {
+                        if track != nil { clear() }
+                        message = source == .automatic ? "Nothing is playing." : "Waiting for this app to become the active player."
+                    }
+                }
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                clear()
+                message = "macOS Now Playing is unavailable. Reconnect or choose a direct player."
+            }
+        }
+    }
+
+    private nonisolated static func decodeUpdate(_ data: Data, source: PlayerSource, customID: String?) async throws -> PlayingTrack? {
+        try SystemPlayer.decode(data, event: true, source: source, customID: customID)
+    }
+
+    private func sendSystem(_ action: OMPlayerAction, expected: PlayingTrack, position: Double = 0) {
+        sending = true
+        commandError = nil
+        systemCommand = Task { [weak self] in
+            do {
+                try await SystemPlayer.send(action, expected: expected, position: position)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.commandError = "The player changed or doesn’t support this control."
+            }
+            if !Task.isCancelled { self?.sending = false }
+        }
+    }
+}

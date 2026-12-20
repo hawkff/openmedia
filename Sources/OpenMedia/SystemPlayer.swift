@@ -1,0 +1,192 @@
+import AppKit
+import PlayerBridge
+
+struct SystemClient: Equatable, Sendable {
+    let pid: pid_t
+    /// Command-line players such as mpv publish a session without a bundle identifier.
+    let bundle: String?
+    let parent: String?
+
+    func matches(_ id: String) -> Bool {
+        bundle == id || parent == id
+    }
+}
+
+enum SystemPlayer {
+    enum Failure: Error {
+        case unavailable, invalidResponse, changed, unsupported
+    }
+
+    private struct Event: Decodable {
+        let type: String
+        let diff: Bool
+        let payload: Metadata
+    }
+
+    private struct Command: Decodable {
+        let id: Int?
+        let enabled: Bool?
+    }
+
+    private struct Metadata: Decodable {
+        let processIdentifier: pid_t?
+        let bundleIdentifier: String?
+        let parentApplicationBundleIdentifier: String?
+        let title: String?
+        let contentItemIdentifier: String?
+        let artist: String?
+        let album: String?
+        let playing: Bool?
+        let durationMicros: Double?
+        let elapsedTimeMicros: Double?
+        let timestampEpochMicros: Double?
+        let artworkData: Data?
+        let playbackRate: Double?
+        let supportedCommands: [Command]?
+    }
+
+    static func decode(_ data: Data, event: Bool, source: PlayerSource, customID: String?) throws -> PlayingTrack? {
+        guard data.count <= PlayerAdapter.limit else { throw Failure.invalidResponse }
+        let item: Metadata
+        if event {
+            let update = try JSONDecoder().decode(Event.self, from: data)
+            guard update.type == "data", !update.diff else { throw Failure.invalidResponse }
+            item = update.payload
+        } else {
+            guard let live = try JSONDecoder().decode(Metadata?.self, from: data) else { return nil }
+            item = live
+        }
+        guard let pid = item.processIdentifier, pid > 0, let playing = item.playing,
+              let title = item.title, !title.isEmpty else { return nil }
+        let bundle = item.bundleIdentifier.flatMap { $0.isEmpty ? nil : $0 }
+        let parent = item.parentApplicationBundleIdentifier.flatMap { $0.isEmpty ? nil : $0 }
+        let client = SystemClient(pid: pid, bundle: bundle, parent: parent)
+        guard source.accepts(client, customID: customID) else { return nil }
+
+        let artist = item.artist ?? ""
+        let album = item.album ?? ""
+        guard [title, artist, album, bundle ?? "", client.parent ?? ""].allSatisfy({ $0.utf8.count <= 4096 }) else {
+            throw Failure.invalidResponse
+        }
+        let fields = [bundle ?? "", client.parent ?? "", String(pid), item.contentItemIdentifier ?? "", title, artist, album]
+        let identity = fields.map { "\($0.utf8.count):\($0)" }.joined()
+        let timestamp = item.timestampEpochMicros.map { Date(timeIntervalSince1970: $0 / 1e6) } ?? .now
+        let time = TrackTime(
+            elapsed: item.elapsedTimeMicros.map { $0 / 1e6 }, duration: item.durationMicros.map { $0 / 1e6 },
+            sampled: min(timestamp, .now), rate: item.playbackRate ?? 1
+        )
+        let artwork = item.artworkData.flatMap { $0.count <= 8 * 1024 * 1024 ? SpotifyArtwork.thumbnail($0) : nil }
+        let commands = item.supportedCommands.map { Set($0.compactMap { $0.enabled == true ? $0.id : nil }) }
+        return PlayingTrack(
+            id: identity, title: title, artist: artist, album: album, playing: playing,
+            artwork: artwork, time: time, client: client, commands: commands
+        )
+    }
+
+    static func arguments(_ action: OMPlayerAction, track: PlayingTrack, position: Double) throws -> [String] {
+        let code: Int
+        switch action {
+        case .playPause:
+            code = track.playing ? 1 : 0
+        case .next: code = 4
+        case .previous: code = 5
+        case .seekTo:
+            guard let time = track.time, position.isFinite, (0 ... time.duration).contains(position) else { throw Failure.unsupported }
+            return ["seek", String(Int64(position * 1e6))]
+        default: throw Failure.unsupported
+        }
+        guard track.commands?.contains(code) == true else { throw Failure.unsupported }
+        return ["send", String(code)]
+    }
+
+    static func send(_ action: OMPlayerAction, expected: PlayingTrack, position: Double) async throws {
+        var current: PlayingTrack?
+        for try await data in try PlayerAdapter.run(PlayerAdapter.snapshot) {
+            current = try decode(data, event: false, source: .automatic, customID: nil)
+        }
+        try Task.checkCancellation()
+        guard let current, current.client == expected.client, current.change(from: expected) == nil,
+              let client = current.client, isRunning(client) else { throw Failure.changed }
+        let parameters = try arguments(action, track: current, position: position)
+        for try await _ in try PlayerAdapter.run(parameters) {}
+    }
+}
+
+extension SystemPlayer {
+    /// A player without a bundle identifier may not be a registered app, so only its process can be checked.
+    private static func isRunning(_ client: SystemClient) -> Bool {
+        // EPERM means the process exists under another user.
+        guard let bundle = client.bundle else { return kill(client.pid, 0) == 0 || errno == EPERM }
+        return NSRunningApplication(processIdentifier: client.pid)?.bundleIdentifier == bundle
+    }
+}
+
+enum PlayerAdapter {
+    static let limit = 12 * 1024 * 1024
+    static let snapshot = ["get", "--micros", "--no-artwork"]
+    static let updates = ["stream", "--no-diff", "--micros", "--debounce=80"]
+
+    static func run(_ arguments: [String], bundle: Bundle = .main) throws -> AsyncThrowingStream<Data, Error> {
+        try Task.checkCancellation()
+        guard let base = bundle.resourceURL, let frameworks = bundle.privateFrameworksURL else {
+            throw SystemPlayer.Failure.unavailable
+        }
+        let script = base.appendingPathComponent("SystemPlayer/mediaremote-adapter.pl")
+        let framework = frameworks.appendingPathComponent("MediaRemoteAdapter.framework")
+        guard FileManager.default.isReadableFile(atPath: script.path),
+              FileManager.default.isReadableFile(atPath: framework.path) else { throw SystemPlayer.Failure.unavailable }
+        let task = Process()
+        let pipe = Pipe()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        task.arguments = [script.path, framework.path] + arguments
+        task.environment = ["PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"]
+        task.standardInput = FileHandle.nullDevice
+        task.standardOutput = pipe
+        task.standardError = FileHandle.nullDevice
+        try task.run()
+        let streaming = arguments.first == "stream"
+        return AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { output in
+            output.onTermination = { _ in
+                if task.isRunning { task.terminate() }
+            }
+            if !streaming {
+                DispatchQueue.global().asyncAfter(deadline: .now() + 4) {
+                    if task.isRunning { output.finish(throwing: SystemPlayer.Failure.unavailable) }
+                }
+            }
+            DispatchQueue.global(qos: .utility).async {
+                read(pipe.fileHandleForReading, task: task, streaming: streaming, output: output)
+            }
+        }
+    }
+
+    private static func read(_ reader: FileHandle, task: Process, streaming: Bool, output: AsyncThrowingStream<Data, Error>.Continuation) {
+        defer { try? reader.close() }
+        var line = Data()
+        do {
+            var buffer = [UInt8](repeating: 0, count: 65536)
+            while true {
+                // A short metadata line must not wait for a full buffer or the end of the stream.
+                let count = buffer.withUnsafeMutableBytes { Darwin.read(reader.fileDescriptor, $0.baseAddress, $0.count) }
+                if count < 0, errno == EINTR { continue }
+                if count < 0 { throw SystemPlayer.Failure.unavailable }
+                if count == 0 { break }
+                let chunk = buffer.prefix(count)
+                for part in chunk.split(separator: 10, omittingEmptySubsequences: false) {
+                    guard line.count + part.count <= limit else { throw SystemPlayer.Failure.invalidResponse }
+                    line.append(contentsOf: part)
+                    if part.endIndex < chunk.endIndex, !line.isEmpty {
+                        output.yield(line)
+                        line = Data()
+                    }
+                }
+            }
+            if !line.isEmpty { output.yield(line) }
+            task.waitUntilExit()
+            guard task.terminationStatus == 0, !streaming else { throw SystemPlayer.Failure.unavailable }
+            output.finish()
+        } catch {
+            output.finish(throwing: error)
+        }
+    }
+}

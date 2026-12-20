@@ -1,0 +1,309 @@
+import AppKit
+import SwiftUI
+
+@main @MainActor
+struct OpenMediaApp {
+    static func main() {
+        let application = NSApplication.shared
+        let delegate = AppDelegate()
+        application.delegate = delegate
+        withExtendedLifetime(delegate) { application.run() }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
+    // Focus lookup can stall. Keep track details private without silencing level keys.
+    private(set) var focusHidden: Set<PopupGroup> = [.media]
+    private var focusUpdated = false
+    let settings: AppSettings
+    let nativeHUD: NativeHUDController
+    private let audioBackend: any AudioBackend
+    let hud = HUDPresenter()
+    private let keyboard = KeyboardController()
+    private let external = ExternalFeedback()
+    private let keys = DirectKeys()
+    private let notch = NotchHover()
+    private let alerts = DeviceAlerts()
+    private let playback = PlaybackController()
+    private let settingsPresenter = SettingsPresenter()
+    private lazy var sound = SystemSoundSettings()
+    private lazy var statusMenu = StatusMenuController(
+        audio: controller, playback: playback,
+        inputWarning: { [weak self] in
+            guard let self else { return nil }
+            if nativeHUD.restorationRequired { return "Review Indicator Recovery…" }
+            if settings.usesDirectKeys, let attention = keys.state.attention { return attention }
+            return nil
+        },
+        settings: { [weak self] page in self?.showSettings(page) },
+        quit: { NSApplication.shared.terminate(nil) }
+    )
+
+    init(defaults: UserDefaults = .standard, audioBackend: any AudioBackend = CoreAudioBackend()) {
+        settings = AppSettings(defaults: defaults)
+        nativeHUD = NativeHUDController(defaults: defaults)
+        self.audioBackend = audioBackend
+        super.init()
+    }
+
+    lazy var controller = AudioController(backend: audioBackend) { [weak self] snapshot, feedback in
+        guard let self, feedback == .preview || (settings.volumeHUDEnabled && !focusHidden.contains(.volume)) else { return }
+        hud.show(snapshot, feedback: feedback)
+    }
+
+    lazy var brightness = BrightnessController(
+        backend: NativeBrightnessBackend(), preferredDisplayUUID: settings.preferredDisplayUUID,
+        selectionChanged: { [weak self] identity in self?.settings.preferredDisplayUUID = identity?.uuid },
+        present: { [weak self] snapshot, preview in
+            guard let self, preview || (settings.brightnessHUDEnabled && !focusHidden.contains(.display)) else { return }
+            hud.showBrightness(snapshot, isPreview: preview)
+        }
+    )
+
+    func applicationDidFinishLaunching(_: Notification) {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        statusMenu.install(preferences: settings)
+        AppDiagnostic.record("Application started")
+        settings.didChange = { [weak self] in self?.applySettings() }
+        nativeHUD.didChange = { [weak self] in
+            guard let self else { return }
+            let status = nativeHUD.statusMessage
+            AppDiagnostic.record("Native indicators: \(status)")
+            updateObservation()
+        }
+        connectPopups()
+        connectLevels()
+        controller.start()
+        applySettings()
+        if !isStartupProbe {
+            Task {
+                let current = try? await OpenMediaFocus.current
+                if !focusUpdated {
+                    applyFocus(current?.hidden ?? [])
+                }
+            }
+        }
+        #if DEBUG
+            if CommandLine.arguments.contains("--menu-bar-probe") {
+                runMenuProbe()
+                return
+            }
+            if CommandLine.arguments.contains("--smoke-test") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    print("OpenMedia startup probe completed")
+                    NSApplication.shared.terminate(nil)
+                }
+                return
+            }
+        #endif
+        if !isStartupProbe, !UserDefaults.standard.bool(forKey: "settingsIntroduced") {
+            showSettings()
+            UserDefaults.standard.set(true, forKey: "settingsIntroduced")
+        }
+    }
+
+    private func connectPopups() {
+        hud.willCoverCamera = { [weak self] in self?.notch.hideStrip() }
+        alerts.present = { [weak self] alert in
+            guard let self, !focusHidden.contains(.alerts) else { return true }
+            guard !hud.isVisible else { return false }
+            hud.showAlert(alert, design: settings.alertDesigns[alert.source])
+            return true
+        }
+        alerts.preview = { [weak self] alert in
+            guard let self else { return }
+            hud.showAlert(alert, design: settings.alertDesigns[alert.source])
+        }
+        connectKeys()
+        connectPlayback()
+    }
+
+    private func connectKeys() {
+        keys.resolve = { [weak self] key in
+            guard let self else { return nil }
+            if key.isDisplay {
+                return settings.brightnessSource == .direct ? brightness.directAction() : nil
+            }
+            guard settings.volumeSource == .direct, let action = controller.directAction(for: key) else { return nil }
+            return { [weak self] step in
+                if self?.settings.volumeSource == .direct { action(step) }
+            }
+        }
+    }
+
+    private func connectPlayback() {
+        playback.onChange = { [weak self] change in
+            guard let self else { return }
+            updateNotch()
+            if notch.holdsCover(for: playback) { return }
+            // A player without a bundle identifier can only be matched by its process.
+            let app = NSWorkspace.shared.frontmostApplication
+            let front = playback.activeBundleID.map { $0 == app?.bundleIdentifier }
+                ?? playback.pid.map { $0 == app?.processIdentifier } ?? false
+            guard !focusHidden.contains(.media), settings.shouldReveal(change, playerInFront: front) else {
+                hud.refreshMediaWidth(playback)
+                return
+            }
+            hud.showMedia(playback, origin: .banner)
+        }
+        playback.onClear = { [weak self] in
+            self?.hud.stopMedia()
+            self?.updateNotch()
+        }
+    }
+
+    private func connectLevels() {
+        keyboard.present = { [weak self] value, preview in
+            guard let self, settings.keyboardEnabled, preview || !focusHidden.contains(.keyboard) else { return }
+            hud.showKeyboard(value, isPreview: preview)
+        }
+        external.received = { [weak self] source, event in
+            guard let self else { return }
+            if settings.accepts(event, from: source), !focusHidden.contains(event.isBrightness ? .display : .volume) {
+                hud.showExternal(event)
+            }
+        }
+    }
+
+    func setPopup(_ group: PopupGroup, enabled: Bool) {
+        switch group {
+        case .volume: settings.volumeHUDEnabled = enabled
+        case .display: settings.brightnessHUDEnabled = enabled
+        case .keyboard: settings.keyboardEnabled = enabled
+        case .media: settings.showTrackChanges = enabled
+        case .alerts: settings.alertPreferences.enabled = enabled
+        }
+    }
+
+    func showCurrentTrack(seconds: Double?) throws {
+        guard playback.track != nil else { throw PopupIntentError.playerUnavailable(playback.message) }
+        hud.showMedia(playback, seconds: seconds, expanded: true)
+    }
+
+    func applyFocus(_ hidden: Set<PopupGroup>) {
+        focusUpdated = true
+        if !hidden.isSubset(of: focusHidden) {
+            hud.stop()
+        }
+        focusHidden = hidden
+        updateNotch()
+    }
+
+    func showSettings(_ page: SettingsPage? = nil) {
+        settingsPresenter.show(SettingsView(
+            settings: settings, nativeHUD: nativeHUD, sound: sound,
+            audio: controller, brightness: brightness, playback: playback, keyboard: keyboard, external: external, keys: keys,
+            showMedia: { [weak self] preview in
+                guard let self else { return }
+                hud.showMedia(playback, origin: preview ? .preview : .manual, expanded: true)
+            },
+            navigation: settingsPresenter.navigation, alerts: alerts
+        ), page: page)
+    }
+
+    func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+        showSettings()
+        return true
+    }
+
+    func applicationWillTerminate(_: Notification) {
+        notch.stop()
+        alerts.stop()
+        keys.stop()
+        external.stop()
+        playback.select(.off)
+        nativeHUD.stop()
+        controller.stop()
+        brightness.stop()
+        settingsPresenter.close()
+        statusMenu.stop()
+        hud.stop()
+        #if DEBUG
+            if CommandLine.arguments.contains("--menu-bar-probe") {
+                print("OpenMedia clean termination probe completed")
+            }
+        #endif
+    }
+
+    private var isStartupProbe: Bool {
+        CommandLine.arguments.contains("--startup-probe") || CommandLine.arguments.contains("--smoke-test")
+            || CommandLine.arguments.contains("--menu-bar-probe")
+    }
+}
+
+extension AppDelegate {
+    #if DEBUG
+        private func runMenuProbe() {
+            statusMenu.onMenuOpen = { [weak self] in
+                guard let self else { return }
+                print("OpenMedia native menu probe opened")
+                fflush(nil)
+                let timer = Timer(timeInterval: 0.2, target: self, selector: #selector(finishMenuProbe), userInfo: nil, repeats: false)
+                RunLoop.main.add(timer, forMode: .common)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.statusMenu.statusItem?.button?.performClick(nil)
+            }
+        }
+
+        @objc private func finishMenuProbe() {
+            statusMenu.menu.cancelTracking()
+            DispatchQueue.main.async {
+                self.activateProbeItem(.settings) {
+                    guard self.settingsPresenter.isVisible else { exit(3) }
+                    print("OpenMedia settings probe completed")
+                    fflush(nil)
+                    self.activateProbeItem(.quit, then: {})
+                }
+            }
+        }
+
+        private func activateProbeItem(_ command: StatusMenuCommand, then verify: @escaping @MainActor @Sendable () -> Void) {
+            guard let item = statusMenu.menu.item(withTag: command.rawValue) else { exit(4) }
+            statusMenu.menu.performActionForItem(at: statusMenu.menu.index(of: item))
+            DispatchQueue.main.async { verify() }
+        }
+    #endif
+
+    private func applySettings() {
+        hud.duration = settings.hudDuration
+        hud.position = settings.hudPosition
+        hud.style = settings.hudStyle
+        hud.motion = settings.hudMotion
+        hud.screenPolicy = settings.hudScreen
+        hud.glass = settings.glassEnabled
+        hud.notchLayout = settings.notchLayout
+        hud.notchThickness = settings.notchThickness
+        hud.notchPercentage = settings.notchPercentage
+        hud.mediaDuration = settings.mediaDuration
+        hud.fitMediaWidth = settings.fitMediaWidth
+        hud.fullScreenPlayback = settings.fullScreenPlayback
+        hud.playerStyle = settings.playerStyle
+        if !isStartupProbe { alerts.configure(settings.alertPreferences) }
+        external.select(isStartupProbe ? [] : [settings.volumeSource, settings.brightnessSource])
+        playback.select(isStartupProbe ? .off : settings.playerSource, customBundleID: settings.customPlayerID)
+        playback.allowSpotifyArtwork(!isStartupProbe && settings.spotifyArtwork)
+        nativeHUD.setEnabled(!isStartupProbe && settings.wantsGuard)
+        keys.setEnabled(!isStartupProbe && settings.usesDirectKeys)
+        updateNotch()
+        updateObservation()
+    }
+
+    private func updateNotch() {
+        let enabled = settings.hudStyle == .notch && playback.track != nil && !focusHidden.contains(.media)
+        notch.update(
+            player: playback, policy: settings.hudScreen, dock: enabled && settings.dockAtNotch,
+            expand: enabled && settings.revealAtNotch, hud: hud
+        )
+    }
+
+    private func updateObservation() {
+        let observe = nativeHUD.isActive && settings.wantsGuard
+        controller.observeSystemChanges = observe && settings.volumeHUDEnabled && settings.volumeSource == .system
+        brightness.setSystemObservation(
+            observe && settings.brightnessHUDEnabled && settings.brightnessSource == .system,
+            direct: !isStartupProbe && settings.brightnessSource == .direct
+        )
+    }
+}

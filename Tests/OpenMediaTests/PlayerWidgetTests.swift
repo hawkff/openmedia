@@ -79,6 +79,42 @@ struct PlayerWidgetTests {
         #expect(!before.confirmsCoverPress(on: before))
     }
 
+    @Test func theStripStaysThroughAGapWithoutACoverButton() async throws {
+        let screen = try #require(NSScreen.main)
+        let (top, width) = (screen.frame.maxY - 32, screen.frame.width / 2 - 89.5)
+        let camera = try #require(CameraHousing(
+            left: CGRect(x: screen.frame.minX, y: top, width: width, height: 32),
+            right: CGRect(x: screen.frame.midX + 89.5, y: top, width: width, height: 32)
+        ))
+        func song(_ title: String) -> Data {
+            let commands = #"[{"id":0,"enabled":true},{"id":1,"enabled":true}]"#
+            let payload = #"{"processIdentifier":\#(getpid()),"title":"\#(title)","playing":true,"supportedCommands":\#(commands)}"#
+            return Data(#"{"type":"data","diff":false,"payload":\#(payload)}"#.utf8)
+        }
+        let (events, feed) = AsyncThrowingStream<Data, Error>.makeStream()
+        let player = PlaybackController(songGap: .seconds(30), stream: { _ in events })
+        let hud = HUDPresenter(cameraHousing: { _ in camera })
+        hud.playerStyle.hidePaused = true
+        let hover = NotchHover()
+        defer { hover.stop(); player.select(.off); hud.stop() }
+        func settle(_ done: () -> Bool) async throws {
+            for _ in 0 ..< 200 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(done())
+        }
+        player.select(.automatic)
+        feed.yield(song("One"))
+        try await settle { player.track != nil }
+        hover.update(player: player, policy: .active, dock: true, expand: false, hud: hud)
+        let strip = try #require(hover.panel)
+        #expect(strip.childWindows?.count == 2)
+        feed.yield(Data(#"{"type":"data","diff":false,"payload":{}}"#.utf8))
+        try await settle { strip.childWindows?.count == 1 }
+        #expect(hover.panel === strip && strip.isVisible)
+        feed.yield(song("Two"))
+        try await settle { strip.childWindows?.count == 2 }
+        #expect(hover.panel === strip && strip.isVisible)
+    }
+
     @Test func notchPreviewKeepsItsHeightBetweenSongs() {
         let player = PlaybackController()
         func height(sample: Bool) -> CGFloat {

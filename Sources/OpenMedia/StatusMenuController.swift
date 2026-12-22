@@ -108,7 +108,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     /// The menu offers transport and attention links only. Feature switches belong in Settings.
     private func addPlaybackCommands(to menu: NSMenu) {
-        if let track = playback.track, let pid = playback.pid, track.allows(.playPause), !playback.sending {
+        if let track = playback.track, let pid = playback.pid, track.allows(.playPause), !playback.sending, !playback.waiting {
             let (id, playing) = (track.id, track.playing)
             add(.playPause, playing ? "Pause" : "Play", symbol: playing ? "pause.fill" : "play.fill", to: menu) { [weak playback] in
                 guard let playback, playback.pid == pid, playback.track?.id == id, playback.track?.playing == playing else { return }

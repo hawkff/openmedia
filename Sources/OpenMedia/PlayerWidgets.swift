@@ -82,10 +82,13 @@ struct PlayerWidget: View {
     let track: PlayingTrack
     let size: CGFloat
     let motion: HUDMotion
+    /// The player has gone quiet, so look paused before the track itself changes.
+    var stopped = false
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
-        let moving = track.playing && !motion.isReduced(system: reduced)
+        let playing = track.playing && !stopped
+        let moving = playing && !motion.isReduced(system: reduced)
         switch kind {
         case .artwork:
             TrackArtwork(data: track.artwork, size: size)
@@ -109,8 +112,9 @@ struct PlayerWidget: View {
                 HStack(spacing: 1.6) {
                     ForEach(0 ..< 5, id: \.self) { bar in
                         let wave = sin(t * (6 + Double(bar) * 0.79) + Double(bar) * 2.4)
-                        let height = moving ? 10 + 5.5 * wave : track.playing ? [6, 11, 16, 9, 6][bar] : 4
+                        let height = moving ? 10 + 5.5 * wave : playing ? [6, 11, 16, 9, 6][bar] : 4
                         Capsule().fill(tint).frame(width: 2.4, height: height)
+                            .animation(.easeOut(duration: 0.2), value: moving)
                     }
                 }
             }
@@ -133,11 +137,12 @@ struct MediaNotchStrip: View {
     var body: some View {
         if let track = preview ? PlayingTrack.preview : player.track {
             let size = Self.diameter(gap.height)
+            let stopped = !preview && player.waiting
             HStack(spacing: 0) {
-                PlayerWidget(kind: style.leading, track: track, size: size, motion: motion)
+                PlayerWidget(kind: style.leading, track: track, size: size, motion: motion, stopped: stopped)
                     .frame(width: style.leading.width)
                 Color.clear.frame(width: gap.width)
-                PlayerWidget(kind: style.trailing, track: track, size: size, motion: motion)
+                PlayerWidget(kind: style.trailing, track: track, size: size, motion: motion, stopped: stopped)
                     .frame(width: style.trailing.width)
             }
             .frame(height: gap.height)

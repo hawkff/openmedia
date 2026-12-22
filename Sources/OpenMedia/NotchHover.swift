@@ -109,7 +109,8 @@ final class NotchHover {
         let frame = style.frame(around: housing)
         // AppKit can round half-point origins. Compare the requested geometry, not the resulting window frame.
         let fits = requestedFrame == frame && panel?.isVisible == true
-        if fits, !outdated, (action != nil) == track.allows(.playPause) { return }
+        let usable = track.allows(.playPause) && !player.waiting
+        if fits, !outdated, (action != nil) == usable { return }
         outdated = false
         let content = MediaNotchStrip(player: player, preview: false, gap: housing.rect.size, style: style, motion: motion)
         let strip: HUDPanel
@@ -138,7 +139,7 @@ final class NotchHover {
             self?.coverPress = CoverPress(pid: expectedPID, track: track)
             player.send(.playPause)
         }
-        if !track.allows(.playPause) { action = nil }
+        if !usable { action = nil }
         for (widget, area) in style.slots(around: housing) {
             if widget.isCover, action == nil { continue }
             let label = widget.isCover ? (track.playing ? "Pause" : "Play") : "Show Now Playing"

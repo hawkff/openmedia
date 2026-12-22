@@ -120,19 +120,20 @@ xattr -rd com.apple.quarantine /Applications/OpenMedia.app
 On first launch, you'll see **Settings**. To get back there, click the
 waveform in the menu bar and choose **Settings**.
 
-- **Keys:** macOS handles the keys by default. For custom volume pop-ups,
-  choose **OpenMedia** for the volume and mute keys. Then follow the steps
-  shown there to give OpenMedia permission. On macOS 27.3 and later, you add
-  it to **System & App Protection Override** yourself. Pick a style in
+- **Key handling:** macOS handles the keys by default. For custom volume
+  pop-ups, choose **OpenMedia** for the volume and mute keys. Then follow the
+  steps shown there to give OpenMedia permission. On macOS 27.3 and later, you
+  add it to **System & App Protection Override** yourself. Pick a style in
   **Pop-ups**.
-- **Keyboard brightness:** turn on the shortcuts in **Keys**. The defaults are
-  Option-Command-minus and Option-Command-equals. If another app uses them,
-  turn on **Take priority over other apps**.
+- **Shortcuts:** add your own in **Sound**, **Display** or **Keyboard
+  brightness**. Keyboard brightness starts with Option-Command-minus and
+  Option-Command-equals. If another app uses the same keys, turn on **Take
+  priority over other apps**.
 - **Now Playing:** choose **Automatic** to follow the active player in macOS,
   including music in your browser.
 - **Alerts:** turn on low battery warnings for your Mac or headphones.
 
-Direct brightness and keyboard backlight controls require macOS 27.2 or a later
+Display and keyboard brightness controls require macOS 27.2 or a later
 version of macOS 27.
 For external displays, OpenMedia can show changes from BetterDisplay or Lunar.
 

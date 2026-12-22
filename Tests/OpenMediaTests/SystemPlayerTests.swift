@@ -111,7 +111,7 @@ struct SystemPlayerTests {
         feed.yield(song("One", cover: true))
         try await wait { player.track?.artwork != nil }
         feed.yield(empty)
-        try await Task.sleep(for: .milliseconds(120))
+        try await wait { player.waiting }
         // It looks stopped at once, but the track itself stays as it was.
         #expect(player.track?.title == "One" && player.waiting && player.track?.playing == true)
         player.send(.playPause)

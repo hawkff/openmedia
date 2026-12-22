@@ -76,7 +76,7 @@ struct KeyboardSection: View {
             HStack {
                 Button("Refresh keyboard") { keyboard.refresh() }
                 Spacer()
-                Button("Preview keyboard light") { keyboard.preview() }
+                Button("Preview brightness") { keyboard.preview() }
             }
         }
         .onAppear { keyboard.refresh() }

@@ -9,7 +9,7 @@ enum PopupGroup: String, AppEnum {
     }
 
     static var caseDisplayRepresentations: [Self: DisplayRepresentation] {
-        [.volume: "Volume", .display: "Display brightness", .keyboard: "Keyboard backlight", .media: "Now Playing", .alerts: "Device alerts"]
+        [.volume: "Volume", .display: "Display brightness", .keyboard: "Keyboard brightness", .media: "Now Playing", .alerts: "Device alerts"]
     }
 }
 
@@ -82,7 +82,7 @@ struct OpenMediaFocus: SetFocusFilterIntent {
 
     @Parameter(title: "Hide volume", default: false) var hideVolume: Bool
     @Parameter(title: "Hide display brightness", default: false) var hideDisplay: Bool
-    @Parameter(title: "Hide keyboard backlight", default: false) var hideKeyboard: Bool
+    @Parameter(title: "Hide keyboard brightness", default: false) var hideKeyboard: Bool
     @Parameter(title: "Hide automatic track pop-ups", default: false) var hideMedia: Bool
 
     @Parameter(title: "Hide device alerts", default: false) var hideAlerts: Bool

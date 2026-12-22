@@ -11,6 +11,7 @@
 
 @implementation OMKeyboardBacklight {
     NSObject<OMKeyboardClient> *_client;
+    uint64_t _keyboard;
 }
 
 static void failure(NSError **error, NSInteger code, NSString *message) {
@@ -37,13 +38,22 @@ static void failure(NSError **error, NSInteger code, NSString *message) {
         return NO;
     }
     id ids = [_client copyKeyboardBacklightIDs];
-    if (!([ids isKindOfClass:NSArray.class] || [ids isKindOfClass:NSSet.class]) ||
-        ![ids containsObject:@1] || ![_client isKeyboardBuiltIn:1]) {
-        failure(error, 3, @"No supported built-in keyboard backlight.");
+    // The identifier differs between Macs, so ask which keyboard is built in.
+    BOOL found = NO;
+    if ([ids isKindOfClass:NSArray.class] || [ids isKindOfClass:NSSet.class]) {
+        for (id keyboard in ids) {
+            if (![keyboard isKindOfClass:NSNumber.class] || ![_client isKeyboardBuiltIn:[keyboard unsignedLongLongValue]]) continue;
+            _keyboard = [keyboard unsignedLongLongValue];
+            found = YES;
+            break;
+        }
+    }
+    if (!found) {
+        failure(error, 3, @"No built-in keyboard with adjustable brightness was found.");
         return NO;
     }
-    if ([_client isBacklightSaturatedOnKeyboard:1]) {
-        failure(error, 4, @"The keyboard backlight reports that it is saturated.");
+    if ([_client isBacklightSaturatedOnKeyboard:_keyboard]) {
+        failure(error, 4, @"macOS isn't letting keyboard brightness change right now. This can happen in bright light.");
         return NO;
     }
     return YES;
@@ -51,7 +61,7 @@ static void failure(NSError **error, NSInteger code, NSString *message) {
 
 - (NSNumber *)levelWithError:(NSError **)error {
     if (![self connect:error]) return nil;
-    float level = [_client brightnessForKeyboard:1];
+    float level = [_client brightnessForKeyboard:_keyboard];
     if (!isfinite(level) || level < 0 || level > 1) {
         failure(error, 5, @"The keyboard returned an invalid brightness level.");
         return nil;
@@ -65,7 +75,7 @@ static void failure(NSError **error, NSInteger code, NSString *message) {
         return NO;
     }
     if (![self levelWithError:error]) return NO;
-    if (![_client setBrightness:value forKeyboard:1]) {
+    if (![_client setBrightness:value forKeyboard:_keyboard]) {
         failure(error, 7, @"The keyboard did not accept the brightness change.");
         return NO;
     }

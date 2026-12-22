@@ -51,6 +51,9 @@ struct LevelShortcutsTests {
         #expect(settings.hotKeys(brightnessWorks: true, displayReady: true) == HotKey.brightnessKeys)
         #expect(settings.hotKeys(brightnessWorks: false, displayReady: true).isEmpty)
         #expect(settings.hotKeys(brightnessWorks: true, displayReady: false).isEmpty)
+        settings.controlBrightnessKeys = true
+        #expect(settings.hotKeys(brightnessWorks: true, displayReady: false) == HotKey.controlKeys)
+        #expect(settings.hotKeys(brightnessWorks: false, displayReady: true).isEmpty)
     }
 
     @Test func holdingRepeatsUntilReleaseAndMuteDoesNot() async throws {
@@ -113,12 +116,13 @@ struct LevelShortcutsTests {
         settings.shortcuts[.keyboard]?.enabled = true
         let keys = try #require(MacKeys(map: airKeys, needsFn: false))
         let form = Form {
+            Section("Screen brightness keys") { ControlKeysToggle(settings: settings, keys: DirectKeys(), macKeys: keys) }
             ForEach(LevelGroup.allCases, id: \.self) { group in
                 LevelShortcutsSection(group: group, settings: settings, hotKeys: LevelHotKeys(), macKeys: keys)
             }
         }.formStyle(.grouped)
         let view = NSHostingView(rootView: form)
-        view.frame = NSRect(x: 0, y: 0, width: 553, height: 1180)
+        view.frame = NSRect(x: 0, y: 0, width: 553, height: 1420)
         let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = view
@@ -135,7 +139,7 @@ struct LevelShortcutsTests {
         try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder + "/\(name).png"))
     }
 
-    @Test func keyboardLightAppearsBesideTheCamera() async throws {
+    @Test func keyboardBrightnessAppearsBesideTheCamera() async throws {
         _ = NSApplication.shared
         let screen = try #require(NSScreen.main)
         let (top, width) = (screen.frame.maxY - 32, screen.frame.width / 2 - 89.5)
@@ -156,6 +160,6 @@ struct LevelShortcutsTests {
         let row = bitmap.pixelsHigh / 2
         let lit = (0 ..< bitmap.pixelsWide).filter { (bitmap.colorAt(x: $0, y: row)?.brightnessComponent ?? 0) > 0.6 }
         #expect(!lit.isEmpty)
-        try save(view, as: "keyboard-light-sides")
+        try save(view, as: "keyboard-brightness-sides")
     }
 }

@@ -35,9 +35,9 @@ struct InputSettings: View {
                 "Brightness keys", level: "brightness", works: supported, popup: settings.brightnessHUDEnabled,
                 $settings.brightnessSource
             )
-            Text("To add your own shortcuts, open Sound, Display or Keyboard light.").settingsNote()
+            Text("To add your own shortcuts, open Sound, Display or Keyboard brightness.").settingsNote()
         }
-        if settings.usesDirectKeys {
+        if settings.needsKeyAccess {
             Section("OpenMedia key handling") {
                 switch keys.state {
                 case .off: Text("OpenMedia is not handling any keys.")

@@ -60,6 +60,25 @@ struct DirectKeysTests {
         #expect(consumed && delta == -0.015625)
     }
 
+    @Test func controlTurnsBrightnessKeysIntoKeyboardKeysOnlyWhenWanted() {
+        for wanted in [true, false] {
+            var filter = LevelKeyFilter()
+            var pressed = [LevelKey]()
+            func handle(_ data: Int, _ flags: NSEvent.ModifierFlags) -> Bool {
+                filter.handle(subtype: 8, data: data, modifiers: flags, resolve: { key in
+                    guard key.group == .keyboard, wanted else { return nil }
+                    return { step in pressed.append(step > 0 ? .backlightUp : .backlightDown) }
+                }, enqueue: { $0($1) })
+            }
+            #expect(handle(0x0003_0A00, .control) == wanted)
+            #expect(handle(0x0003_0A01, .control) == wanted)
+            #expect(handle(0x0003_0B00, .control) == wanted)
+            #expect(handle(0x0002_0A00, .control) == wanted)
+            #expect(!handle(0x0000_0A00, .control) && !handle(0x0002_0A00, [.control, .command]))
+            #expect(pressed == (wanted ? [.backlightDown, .backlightDown, .backlightUp] : []))
+        }
+    }
+
     @Test func muteRepeatNeverTogglesTwice() {
         var filter = LevelKeyFilter()
         var toggles = 0

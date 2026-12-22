@@ -5,6 +5,15 @@ import AppKit
 enum LevelKey: Int {
     case louder = 0, quieter = 1, brighter = 2, dimmer = 3, mute = 7, backlightUp = 21, backlightDown = 22
 
+    /// The key that Control turns this one into.
+    var withControl: LevelKey? {
+        switch self {
+        case .brighter: .backlightUp
+        case .dimmer: .backlightDown
+        default: nil
+        }
+    }
+
     var raises: Bool { self == .louder || self == .brighter || self == .backlightUp }
 
     func step(fine: Bool) -> Double {
@@ -37,11 +46,12 @@ struct LevelKeyFilter {
         let repeating = data & 1 != 0
         let flags = modifiers.intersection([.command, .control, .option, .shift])
         let fine = flags == [.option, .shift]
+        let target = flags.isEmpty || fine ? key : flags == .control ? key.withControl : nil
         if !repeating {
-            held[key] = flags.isEmpty || fine ? resolve(key) : nil
+            held[key] = target.flatMap(resolve)
         }
         guard let action = held[key] else { return false }
-        if !repeating || key != .mute, flags.isEmpty || fine {
+        if !repeating || key != .mute, target != nil {
             enqueue(action, key.step(fine: fine))
         }
         return true

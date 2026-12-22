@@ -60,7 +60,7 @@ struct HUDView: View {
     init(keyboard value: Double, isPreview: Bool) {
         preview = isPreview
         meterLabel = "Keyboard"
-        title = isPreview ? "Preview backlight" : "Keyboard backlight"
+        title = isPreview ? "Preview keyboard brightness" : "Keyboard brightness"
         symbol = "light.max"
         reading = (0 ... 1).contains(value) ? value : nil
         detail = "Built-in keyboard"

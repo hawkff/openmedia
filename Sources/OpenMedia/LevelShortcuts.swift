@@ -109,6 +109,11 @@ struct HotKey: Equatable {
         let fine = HotKey(key: key, shortcut: KeyShortcut(code, [.option, .shift], ""), exclusive: true, hardware: true, fine: true)
         return [whole, fine]
     }
+
+    /// The same two keys held with Control, for the keyboard.
+    static let controlKeys: [HotKey] = [(LevelKey.backlightUp, 144), (.backlightDown, 145)].map { key, code in
+        HotKey(key: key, shortcut: KeyShortcut(code, .control, ""), exclusive: true, hardware: true)
+    }
 }
 
 extension AppSettings {
@@ -119,7 +124,9 @@ extension AppSettings {
             guard let saved = shortcuts[group], saved.enabled, brightnessWorks || group == .sound else { return [] }
             return group.keys.compactMap { key in saved[key].map { HotKey(key: key, shortcut: $0, exclusive: saved.priority) } }
         }
-        return custom + (brightnessWorks && displayReady && brightnessSource == .direct ? HotKey.brightnessKeys : [])
+        guard brightnessWorks else { return custom }
+        return custom + (displayReady && brightnessSource == .direct ? HotKey.brightnessKeys : [])
+            + (controlBrightnessKeys ? HotKey.controlKeys : [])
     }
 }
 
@@ -255,33 +262,32 @@ struct LevelShortcutsSection: View {
         let enabled = shortcuts.wrappedValue.enabled
         Section("Keys") {
             Toggle(isOn: shortcuts.enabled) {
-                Text("Add my own shortcuts")
+                Text("Use my own shortcuts")
                 if hasMacKeys {
                     Text("The Mac's own keys keep working.")
                 } else if macKeys != nil {
-                    Text("This Mac's keyboard has no \(group.name) keys.")
+                    Text("This Mac has no \(group.name) keys of its own.")
                 }
             }
             .onChange(of: enabled) { on in
                 if on, group == .keyboard { settings.keyboardEnabled = true }
             }
-            if enabled || hasMacKeys {
-                ForEach(group.keys, id: \.self) { key in
-                    LabeledContent {
-                        if enabled { ShortcutButton(hotKeys: hotKeys, key: key, shortcut: shortcuts[key]) }
-                    } label: {
-                        Text(key.title)
-                        if let name = macKeys?[key] { Text("Mac key: \(name)") }
-                    }
+            ForEach(group.keys, id: \.self) { key in
+                LabeledContent {
+                    ShortcutButton(hotKeys: hotKeys, key: key, shortcut: shortcuts[key]).disabled(!enabled)
+                } label: {
+                    Text(key.title)
+                    if let name = macKeys?[key] { Text("Mac key: \(name)") }
                 }
             }
+            Toggle(isOn: shortcuts.priority) {
+                Text("Take priority over other apps")
+                Text("If another app uses the same shortcut, only OpenMedia responds. Otherwise both do.")
+            }
+            .disabled(!enabled)
             if enabled {
                 if hotKeys.refused.contains(group) {
                     Label("Something else already uses one of these shortcuts. Choose different keys.", systemImage: "exclamationmark.triangle")
-                }
-                Toggle(isOn: shortcuts.priority) {
-                    Text("Take priority over other apps")
-                    Text("If another app uses the same shortcut, only OpenMedia responds. Otherwise both do.")
                 }
                 if !settings.showsPopup(group) { Text("The pop-up is off. Turn it on in Pop-ups.").settingsNote() }
             }
@@ -309,6 +315,30 @@ struct LevelShortcutsSection: View {
         case nil: lines.append("macOS didn't allow changes to its own keys.")
         }
         result = lines.joined(separator: "\n")
+    }
+}
+
+/// Control with the display brightness keys changes the keyboard instead.
+struct ControlKeysToggle: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var keys: DirectKeys
+    var macKeys = MacKeys.builtIn
+
+    var body: some View {
+        Toggle(isOn: $settings.controlBrightnessKeys) {
+            Text("Use Control with the screen brightness keys")
+            if let dimmer = macKeys?[.dimmer], let brighter = macKeys?[.brighter] {
+                Text("⌃\(dimmer) is dimmer and ⌃\(brighter) is brighter. macOS uses them for external displays.")
+            } else {
+                Text("macOS uses these for external displays.")
+            }
+        }
+        .onChange(of: settings.controlBrightnessKeys) { on in
+            if on { settings.keyboardEnabled = true }
+        }
+        if settings.controlBrightnessKeys, keys.state != .active {
+            Text("OpenMedia needs permission to handle these keys. Follow the steps in Keys.").settingsNote()
+        }
     }
 }
 

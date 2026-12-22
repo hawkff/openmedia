@@ -7,6 +7,8 @@ final class NotchHover {
     private var task: Task<Void, Never>?
     private(set) var panel: HUDPanel?
     private var requestedFrame: CGRect?
+    /// The strip stays on screen, but its buttons still act on the previous track.
+    private var outdated = false
 
     private struct CoverPress {
         let pid: pid_t?
@@ -60,7 +62,7 @@ final class NotchHover {
         motion = hud.motion
         self.dock = dock && (style.leading != .off || style.trailing != .off)
         self.expand = expand
-        hideStrip()
+        outdated = true
         guard self.dock || expand else { stop(); return }
         refresh(player: player, hud: hud)
         guard task == nil else { return }
@@ -106,16 +108,25 @@ final class NotchHover {
     private func showStrip(_ player: PlaybackController, track: PlayingTrack, housing: CameraHousing, hud: HUDPresenter, screen: NSScreen) {
         let frame = style.frame(around: housing)
         // AppKit can round half-point origins. Compare the requested geometry, not the resulting window frame.
-        if requestedFrame == frame, panel?.isVisible == true, (action != nil) == track.allows(.playPause) { return }
-        hideStrip()
-        let strip = HUDPanel.cameraPanel()
-        strip.contentView = NSHostingView(rootView: MediaNotchStrip(
-            player: player, preview: false, gap: housing.rect.size, style: style, motion: motion
-        ))
-        strip.setFrame(frame, display: true)
-        strip.orderFrontRegardless()
-        panel = strip
-        requestedFrame = frame
+        let fits = requestedFrame == frame && panel?.isVisible == true
+        if fits, !outdated, (action != nil) == track.allows(.playPause) { return }
+        outdated = false
+        let content = MediaNotchStrip(player: player, preview: false, gap: housing.rect.size, style: style, motion: motion)
+        let strip: HUDPanel
+        if fits, let panel, let view = panel.contentView as? NSHostingView<MediaNotchStrip> {
+            // Replacing the window for each song would make the notch blink.
+            view.rootView = content
+            removeButtons()
+            strip = panel
+        } else {
+            hideStrip()
+            strip = HUDPanel.cameraPanel()
+            strip.contentView = NSHostingView(rootView: content)
+            strip.setFrame(frame, display: true)
+            strip.orderFrontRegardless()
+            panel = strip
+            requestedFrame = frame
+        }
         openPlayer = { [weak player, weak hud] in
             guard let player, player.track != nil else { return }
             hud?.showMedia(player, origin: .manual, on: screen, expanded: true)
@@ -165,12 +176,16 @@ final class NotchHover {
         action = nil
         openPlayer = nil
         requestedFrame = nil
-        for child in panel.childWindows ?? [] {
-            child.orderOut(nil)
-            panel.removeChildWindow(child)
-        }
+        removeButtons()
         panel.orderOut(nil)
         self.panel = nil
+    }
+
+    private func removeButtons() {
+        for child in panel?.childWindows ?? [] {
+            child.orderOut(nil)
+            panel?.removeChildWindow(child)
+        }
     }
 
     func stop() {

@@ -89,6 +89,59 @@ struct SystemPlayerTests {
         #expect(try SystemPlayer.decodeApp(Data("[]".utf8)) == nil)
     }
 
+    @Test @MainActor func theLastSongStaysThroughAGapUntilTheNextOne() async throws {
+        let image = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )?.representation(using: .png, properties: [:])).base64EncodedString()
+        // This process stands in for a browser that is still open.
+        func song(_ title: String, cover: Bool, pid: Int32 = getpid()) -> Data {
+            let art = cover ? ",\"artworkData\":\"\(image)\"" : ""
+            return Data(#"{"type":"data","diff":false,"payload":{"processIdentifier":\#(pid),"title":"\#(title)","playing":true\#(art)}}"#.utf8)
+        }
+        let empty = Data(#"{"type":"data","diff":false,"payload":{}}"#.utf8)
+        let (events, feed) = AsyncThrowingStream<Data, Error>.makeStream()
+        let player = PlaybackController(songGap: .milliseconds(300), stream: { _ in events })
+        defer { player.select(.off) }
+        player.select(.automatic)
+        var cleared = 0
+        player.onClear = { cleared += 1 }
+        feed.yield(song("One", cover: true))
+        try await wait { player.track?.artwork != nil }
+        feed.yield(empty)
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(player.track?.title == "One")
+        feed.yield(song("Two", cover: false))
+        try await wait { player.track?.title == "Two" }
+        #expect(player.track?.artwork != nil)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(cleared == 0 && player.track?.title == "Two")
+        try await wait { player.track?.artwork == nil }
+        feed.yield(empty)
+        try await wait { player.track == nil }
+        #expect(cleared == 1 && player.message == "Nothing is playing.")
+        // No process has this identifier, so nothing can follow and the song goes at once.
+        feed.yield(song("Three", cover: false, pid: .max))
+        try await wait { player.track?.title == "Three" }
+        feed.yield(empty)
+        try await wait { player.track == nil }
+    }
+
+    @Test @MainActor func anotherAppTakingOverEndsTheChosenSongAtOnce() async throws {
+        func song(_ bundle: String) -> Data {
+            let payload = #"{"processIdentifier":\#(getpid()),"bundleIdentifier":"\#(bundle)","title":"Song","playing":true}"#
+            return Data(#"{"type":"data","diff":false,"payload":\#(payload)}"#.utf8)
+        }
+        let (events, feed) = AsyncThrowingStream<Data, Error>.makeStream()
+        let player = PlaybackController(songGap: .seconds(30), stream: { _ in events })
+        defer { player.select(.off) }
+        player.select(.custom, customBundleID: "test.chosen")
+        feed.yield(song("test.chosen"))
+        try await wait { player.track != nil }
+        feed.yield(song("test.other"))
+        try await wait { player.track == nil }
+    }
+
     @Test @MainActor func aStoppedHelperReconnectsAndKeepsTheTrack() async throws {
         let runs = Runs()
         let event = Data(#"{"type":"data","diff":false,"payload":\#(metadata)}"#.utf8)

@@ -2,7 +2,15 @@ import AppKit
 import PlayerBridge
 
 actor PlayerConnection {
-    static let shared = PlayerConnection()
+    private static let shared = PlayerConnection()
+
+    static func process(_ source: PlayerSource) -> pid_t? {
+        source.bundleID.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first?.processIdentifier }
+    }
+
+    static let run: PlaybackController.Perform = { action, source, pid, previous, position, ask in
+        try await shared.perform(action, source: source, pid: pid, track: (previous, position), ask: ask)
+    }
 
     func perform(
         _ action: OMPlayerAction, source: PlayerSource, pid: pid_t, track: (id: String, position: Double), ask: Bool

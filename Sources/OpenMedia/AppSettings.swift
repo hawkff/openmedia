@@ -245,7 +245,7 @@ final class AppSettings: ObservableObject {
         hudStyle = HUDStyle(rawValue: defaults.string(forKey: "hudStyle") ?? "") ?? defaultStyle
         hudMotion = HUDMotion(rawValue: defaults.string(forKey: "hudMotion") ?? "") ?? .system
         hudScreen = HUDScreen(rawValue: defaults.string(forKey: "hudScreen") ?? "") ?? .active
-        showTrackChanges = defaults.object(forKey: "showTrackChanges") as? Bool ?? true
+        showTrackChanges = defaults.bool(forKey: "showTrackChanges")
         mediaDuration = Self.bounded(defaults.object(forKey: "mediaDuration") as? Double ?? 2)
         glassEnabled = defaults.bool(forKey: "glassEnabled")
         volumeHUDEnabled = defaults.object(forKey: "volumeHUDEnabled") as? Bool ?? true
@@ -276,7 +276,7 @@ final class AppSettings: ObservableObject {
         fullScreenPlayback = FullScreenPlayback()
         alertDesigns = AlertDesigns()
         spotifyArtwork = false
-        showTrackChanges = true
+        showTrackChanges = false
         showOnPlay = true
         showOnPause = true
         showInPlayer = false

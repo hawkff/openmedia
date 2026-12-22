@@ -1,6 +1,7 @@
 import AppKit
 @testable import OpenMedia
 import OpenMediaCore
+import SwiftUI
 import Testing
 
 @MainActor
@@ -71,6 +72,15 @@ struct PlayerWidgetTests {
         let replacement = PlayingTrack(id: "2", title: "Next", artist: "", album: "", playing: false, client: before.client)
         #expect(!replacement.confirmsCoverPress(on: before))
         #expect(!before.confirmsCoverPress(on: before))
+    }
+
+    @Test func notchPreviewKeepsItsHeightBetweenSongs() {
+        let player = PlaybackController()
+        func height(sample: Bool) -> CGFloat {
+            NSHostingView(rootView: NotchPreview(player: player, sample: sample, style: PlayerStyle(), motion: .system)).fittingSize.height
+        }
+        #expect(player.track == nil && height(sample: true) > 50)
+        #expect(height(sample: false) == height(sample: true))
     }
 
     @Test func speakerShowsOnlyTheWavesForTheCurrentLevel() {

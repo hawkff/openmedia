@@ -29,13 +29,15 @@ struct AppSettingsTests {
         #expect(!settings.replaceSystemHUD)
         #expect(settings.volumeHUDEnabled && settings.brightnessHUDEnabled)
         #expect(settings.playerSource == .off)
+        // A new song must not open the notch unless someone asks for it.
+        #expect(!settings.showTrackChanges && !settings.shouldReveal(.track, playerInFront: false))
         #expect(settings.hudStyle == HUDStyle.displayDefault)
         #expect(settings.hudScreen == .active)
         settings.playerSource = .spotify
         settings.hudStyle = .notch
         settings.hudScreen = .pointer
         settings.mediaDuration = 3.2
-        settings.showTrackChanges = false
+        settings.showTrackChanges = true
         settings.replaceSystemHUD = true
         settings.volumeHUDEnabled = false
         settings.hudPosition = .top
@@ -46,7 +48,7 @@ struct AppSettingsTests {
         #expect(restored.hudStyle == .notch)
         #expect(restored.hudScreen == .pointer)
         #expect(restored.mediaDuration == 3.2)
-        #expect(!restored.showTrackChanges)
+        #expect(restored.showTrackChanges)
         #expect(restored.replaceSystemHUD)
         #expect(!restored.volumeHUDEnabled)
         #expect(restored.hudPosition == .top)
@@ -123,6 +125,7 @@ struct AppSettingsTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = AppSettings(defaults: defaults)
+        settings.showTrackChanges = true
         #expect(!settings.shouldReveal(.track, playerInFront: true))
         settings.showOnPause = false
         settings.showInPlayer = true

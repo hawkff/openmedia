@@ -123,11 +123,15 @@ waveform in the menu bar and choose **Settings**.
 - **Keys:** macOS handles the keys by default. For custom volume pop-ups,
   choose **OpenMedia** for the volume and mute keys and allow Accessibility
   access. Pick a style in **Pop-ups**.
+- **Keyboard brightness:** turn on the shortcuts in **Keys**. The defaults are
+  Option-Command-minus and Option-Command-equals. If another app uses them,
+  turn on **Take priority over other apps**.
 - **Now Playing:** choose **Automatic** to follow the active player in macOS,
   including music in your browser.
 - **Alerts:** turn on low battery warnings for your Mac or headphones.
 
-Direct brightness and keyboard backlight controls require macOS 27.2.x.
+Direct brightness and keyboard backlight controls require macOS 27.2 or a later
+version of macOS 27.
 For external displays, OpenMedia can show changes from BetterDisplay or Lunar.
 
 ## Build from source

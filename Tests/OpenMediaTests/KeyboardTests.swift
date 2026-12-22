@@ -41,6 +41,15 @@ struct KeyboardTests {
         #expect(KeyboardKeys().brighten.title == "⌥⌘=" && KeyboardKeys().brighten.carbonFlags == 0x900)
     }
 
+    @Test func recordingReplacesAnUnfinishedRecordingAndEndsWithStop() {
+        let shortcuts = KeyboardShortcuts()
+        shortcuts.record("Dimmer") { _ in }
+        shortcuts.record("Brighter") { _ in }
+        #expect(shortcuts.recording == "Brighter")
+        shortcuts.stop()
+        #expect(shortcuts.recording == nil)
+    }
+
     @Test func restoringKeepsRemapsThatDoNotInvolveBrightness() {
         func entry(_ from: UInt64, _ to: UInt64) -> [String: NSNumber] {
             ["HIDKeyboardModifierMappingSrc": NSNumber(value: from), "HIDKeyboardModifierMappingDst": NSNumber(value: to)]

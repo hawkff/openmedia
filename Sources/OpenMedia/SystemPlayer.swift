@@ -70,6 +70,18 @@ enum SystemPlayer {
         return item
     }
 
+    /// Skips a cover that is already on screen, and reads it when the track changes.
+    static func readApp(_ id: String, current: PlayingTrack?, stream: PlaybackController.Stream) async throws -> PlayingTrack? {
+        func read(_ options: [String]) async throws -> PlayingTrack? {
+            var next: PlayingTrack?
+            for try await data in try stream(PlayerAdapter.app(id) + options) { next = try decodeApp(data) }
+            return next
+        }
+        guard current?.artwork != nil else { return try await read([]) }
+        let next = try await read(["--no-artwork"])
+        return next?.change(from: current) == .track ? try await read([]) : next
+    }
+
     private static func track(
         _ item: Metadata, appName: (SystemClient) -> String?, accepts: (SystemClient) -> Bool
     ) throws -> PlayingTrack? {

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 @testable import OpenMedia
 import PlayerBridge
 import Testing
@@ -125,6 +125,29 @@ struct SystemPlayerTests {
         player.select(.custom, customBundleID: chosen, followsApp: true)
         try await wait { player.track != nil }
         #expect(player.track?.client?.parent == chosen && player.track?.allows(.playPause) == false)
+    }
+
+    @Test func aFollowedTrackChangeArrivesWithItsCover() async throws {
+        let image = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )?.representation(using: .png, properties: [:])).base64EncodedString()
+        let runs = Runs()
+        func read(_ title: String, current: PlayingTrack?) async throws -> PlayingTrack? {
+            let plain = metadata.replacingOccurrences(of: "\"Track\"", with: "\"\(title)\"")
+            return try await SystemPlayer.readApp("test.player", current: current) { arguments in
+                _ = runs.next()
+                let cover = arguments.contains("--no-artwork") ? "" : ",\"artworkData\":\"\(image)\""
+                return AsyncThrowingStream { output in
+                    output.yield(Data("[\(plain.dropLast())\(cover)}]".utf8))
+                    output.finish()
+                }
+            }
+        }
+        let first = try await read("One", current: nil)
+        #expect(first?.artwork != nil && runs.count == 1)
+        #expect(try await read("One", current: first)?.artwork == nil && runs.count == 2)
+        #expect(try await read("Two", current: first)?.artwork != nil && runs.count == 4)
     }
 
     @MainActor private func wait(until done: () -> Bool) async throws {

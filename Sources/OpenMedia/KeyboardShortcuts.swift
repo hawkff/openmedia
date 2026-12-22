@@ -60,15 +60,49 @@ struct KeyboardKeys: Codable, Equatable {
 @MainActor
 final class KeyboardShortcuts: ObservableObject {
     @Published private(set) var refused = false
+    @Published private(set) var recording: String?
     var press: (Double) -> Void = { _ in }
+    private var wanted = KeyboardKeys()
     private var current = KeyboardKeys()
+    private var monitor: Any?
     private var registered: [EventHotKeyRef] = []
     private var handler: EventHandlerRef?
 
-    // shortcut: holding the keys changes one step, add a repeat timer if people expect a ramp.
     func select(_ keys: KeyboardKeys) {
+        wanted = keys
+        register(recording == nil ? keys : KeyboardKeys())
+    }
+
+    /// Releases the hot keys while recording, because they never reach the window as key presses.
+    func record(_ name: String, save: @escaping (KeyShortcut) -> Void) {
+        stopRecording()
+        recording = name
+        select(wanted)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == UInt16(kVK_Escape) {
+                self?.stopRecording()
+            } else if let next = KeyShortcut(
+                code: event.keyCode, flags: event.modifierFlags, characters: event.charactersIgnoringModifiers
+            ) {
+                save(next)
+                self?.stopRecording()
+            }
+            return nil
+        }
+    }
+
+    func stopRecording() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        guard recording != nil else { return }
+        recording = nil
+        select(wanted)
+    }
+
+    // shortcut: holding the keys changes one step, add a repeat timer if people expect a ramp.
+    private func register(_ keys: KeyboardKeys) {
         guard keys != current else { return }
-        stop()
+        unregister()
         current = keys
         guard keys.enabled else { return }
         var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -96,6 +130,11 @@ final class KeyboardShortcuts: ObservableObject {
     }
 
     func stop() {
+        stopRecording()
+        unregister()
+    }
+
+    private func unregister() {
         registered.forEach { UnregisterEventHotKey($0) }
         registered = []
         if let handler { RemoveEventHandler(handler) }
@@ -149,8 +188,8 @@ struct KeyboardKeysSection: View {
                 }
             ))
             if settings.keyboardKeys.enabled {
-                LabeledContent("Dimmer") { ShortcutButton(label: "Dimmer", shortcut: $settings.keyboardKeys.dim) }
-                LabeledContent("Brighter") { ShortcutButton(label: "Brighter", shortcut: $settings.keyboardKeys.brighten) }
+                LabeledContent("Dimmer") { ShortcutButton(shortcuts: shortcuts, label: "Dimmer", shortcut: $settings.keyboardKeys.dim) }
+                LabeledContent("Brighter") { ShortcutButton(shortcuts: shortcuts, label: "Brighter", shortcut: $settings.keyboardKeys.brighten) }
                 Toggle(isOn: $settings.keyboardKeys.priority) {
                     Text("Take priority over other apps")
                     Text("If another app uses the same shortcut, only OpenMedia responds. Otherwise both do.")
@@ -173,35 +212,17 @@ struct KeyboardKeysSection: View {
 }
 
 private struct ShortcutButton: View {
+    @ObservedObject var shortcuts: KeyboardShortcuts
     let label: String
     @Binding var shortcut: KeyShortcut
-    @State private var monitor: Any?
 
     var body: some View {
-        Button(monitor == nil ? shortcut.title : "Press keys…") {
-            if monitor == nil { record() } else { stop() }
+        let recording = shortcuts.recording == label
+        Button(recording ? "Press keys…" : shortcut.title) {
+            if recording { shortcuts.stopRecording() } else { shortcuts.record(label) { shortcut = $0 } }
         }
         .accessibilityLabel("\(label) shortcut, \(shortcut.title)")
         .help("Click, then press the new shortcut. Press Escape to cancel.")
-        .onDisappear(perform: stop)
-    }
-
-    private func record() {
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.keyCode == UInt16(kVK_Escape) {
-                stop()
-            } else if let next = KeyShortcut(
-                code: event.keyCode, flags: event.modifierFlags, characters: event.charactersIgnoringModifiers
-            ) {
-                shortcut = next
-                stop()
-            }
-            return nil
-        }
-    }
-
-    private func stop() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        .onDisappear { shortcuts.stopRecording() }
     }
 }

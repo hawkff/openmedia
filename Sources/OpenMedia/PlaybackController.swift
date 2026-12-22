@@ -17,6 +17,7 @@ final class PlaybackController: ObservableObject {
     private var following: Task<Void, Never>?
     private let stream: Stream
     private let reconnectDelay: Duration
+    private let followInterval: Duration
     private var systemCommand: Task<Void, Never>?
     private(set) var pid: pid_t?
     private var downloadsEnabled = false
@@ -39,6 +40,7 @@ final class PlaybackController: ObservableObject {
         coverRetryDelay: Duration = .seconds(30),
         settleDelay: Duration = .milliseconds(500),
         reconnectDelay: Duration = .seconds(1),
+        followInterval: Duration = .seconds(3),
         stream: @escaping Stream = { try PlayerAdapter.run($0) },
         download: @escaping @Sendable (URL) async -> Data? = { await SpotifyArtwork.download($0) },
         resolve: @escaping (PlayerSource) -> pid_t? = { source in
@@ -51,6 +53,7 @@ final class PlaybackController: ObservableObject {
         self.coverRetryDelay = coverRetryDelay
         self.settleDelay = settleDelay
         self.reconnectDelay = reconnectDelay
+        self.followInterval = followInterval
         self.stream = stream
         self.download = download
         self.resolve = resolve
@@ -345,22 +348,17 @@ extension PlaybackController {
     /// Reads the chosen app directly while macOS treats another app as the active player.
     private func follow(_ id: String) {
         guard following == nil else { return }
-        following = Task { [weak self, stream] in
+        following = Task { [weak self, stream, followInterval] in
             while !Task.isCancelled {
                 do {
-                    var next: PlayingTrack?
-                    if !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty {
-                        let artwork = self?.track?.artwork == nil ? [] : ["--no-artwork"]
-                        for try await data in try stream(PlayerAdapter.app(id) + artwork) {
-                            next = try await Self.decodeApp(data)
-                        }
-                    }
+                    let running = !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
+                    let next = running ? try await SystemPlayer.readApp(id, current: self?.track, stream: stream) : nil
                     guard !Task.isCancelled else { return }
                     self?.show(next)
                 } catch {
                     // Keep the last reading. The next one may succeed.
                 }
-                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                do { try await Task.sleep(for: followInterval) } catch { return }
             }
         }
     }
@@ -368,10 +366,6 @@ extension PlaybackController {
     private func stopFollowing() {
         following?.cancel()
         following = nil
-    }
-
-    private nonisolated static func decodeApp(_ data: Data) async throws -> PlayingTrack? {
-        try SystemPlayer.decodeApp(data)
     }
 
     private nonisolated static func decodeUpdate(_ data: Data, source: PlayerSource, customID: String?) async throws -> PlayingTrack? {

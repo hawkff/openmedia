@@ -54,7 +54,7 @@ struct LevelKeyFilter {
 final class DirectKeys: ObservableObject {
     enum State: String {
         case off = "Off"
-        case permission = "Needs Accessibility access"
+        case permission = "Needs permission"
         case active = "Listening"
         case unavailable = "Unavailable"
 
@@ -62,7 +62,7 @@ final class DirectKeys: ObservableObject {
         var attention: String? {
             switch self {
             case .active: nil
-            case .permission: "Allow Accessibility Access…"
+            case .permission: "Allow Key Handling…"
             case .off, .unavailable: "Check Key Handling…"
             }
         }

@@ -37,28 +37,23 @@ struct InputSettings: View {
                 $settings.brightnessSource
             )
         }
-        if supported { KeyboardKeysSection(settings: settings, shortcuts: shortcuts) }
         if settings.usesDirectKeys {
             Section("OpenMedia key handling") {
                 switch keys.state {
                 case .off: Text("OpenMedia is not handling any keys.")
                 case .permission:
-                    Text("OpenMedia needs Accessibility access to handle these keys. Until you allow it, macOS handles them.").settingsNote()
-                    HStack {
-                        Button("Request Accessibility access…") { keys.requestAccess() }
-                            .buttonStyle(.borderedProminent)
-                        accessibilityLink
-                    }
+                    KeyAccessGuide { keys.requestAccess() }
                 case .active:
                     Label("OpenMedia is handling the selected keys", systemImage: "checkmark.circle")
                     if directIndicatorDisabled {
                         Text("A level indicator is off. Turn it on in Pop-ups to see the meter.").settingsNote()
                     }
                 case .unavailable:
-                    Text("OpenMedia stopped handling the keys. Check Accessibility in System Settings, then retry.").settingsNote()
+                    Text("OpenMedia stopped handling the keys. Check \(KeyAccess.current.page) in System Settings, then retry.")
+                        .settingsNote()
                     HStack {
                         Button("Retry key handling") { keys.retry() }
-                        accessibilityLink
+                        KeyAccessLink()
                     }
                 }
                 Text("Hold Option and Shift while pressing a key for smaller steps. Other keys and shortcuts still go to macOS.")
@@ -68,6 +63,7 @@ struct InputSettings: View {
                 }
             }
         }
+        if supported { KeyboardKeysSection(settings: settings, shortcuts: shortcuts) }
         if settings.volumeSource == .betterDisplay || settings.brightnessSource == .betterDisplay {
             Section("BetterDisplay") {
                 Text("Enable Dispatch OSD notifications in BetterDisplay. Turn off its own indicators if you see duplicates.").settingsNote()
@@ -97,12 +93,6 @@ struct InputSettings: View {
                     }
                 }
             }
-        }
-    }
-
-    @ViewBuilder private var accessibilityLink: some View {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            Link("Open Accessibility settings", destination: url)
         }
     }
 

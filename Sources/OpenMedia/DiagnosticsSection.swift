@@ -62,7 +62,7 @@ struct DiagnosticsSection: View {
         OpenMedia \(version) • macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
 
         Keys and permissions
-        Accessibility: \(trust)
+        \(KeyAccess.current.page): \(trust)
         OpenMedia key handling: \(keys.state.rawValue)
         Volume keys: \(settings.volumeSource.title)
         Brightness keys: \(settings.brightnessSource.title)

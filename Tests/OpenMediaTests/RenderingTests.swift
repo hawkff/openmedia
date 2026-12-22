@@ -176,6 +176,14 @@ struct RenderingTests {
         #expect(soundWrites == 0)
     }
 
+    @Test func permissionGuideListsEveryStep() async throws {
+        let manual = KeyAccess(OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
+        for dark in [false, true] {
+            let form = Form { Section("OpenMedia key handling") { KeyAccessGuide(access: manual) {} } }.formStyle(.grouped)
+            try await capture(form, dark: dark, size: NSSize(width: 553, height: 520), name: "key-access")
+        }
+    }
+
     @Test func recoveryActionIsVisibleWithoutWritingSystemState() async throws {
         let backend = MenuPreviewBackend()
         let suite = "dev.openmedia.tests.\(UUID().uuidString)"
@@ -316,7 +324,7 @@ struct DiagnosticsTests {
         let text = view.reportText
         #expect(text.contains("Volume keys: OpenMedia\n"))
         #expect(text.contains("Hide macOS indicators: Paused by OpenMedia key handling"))
-        #expect(text.contains("Accessibility:"))
+        #expect(text.contains("\(KeyAccess.current.page):"))
         #expect(text.contains("Motion: Animate (animated)"))
         #expect(text.contains("Volume writable, mute writable"))
         #expect(text.contains("Apple Music, playing"))

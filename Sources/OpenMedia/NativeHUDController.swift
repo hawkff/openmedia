@@ -360,12 +360,14 @@ extension NativeHUDController {
         }
     }
 
+    static var supportsCurrentOS: Bool {
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        return version.majorVersion == 27 && version.minorVersion == 2
+    }
+
     convenience init(defaults: UserDefaults = .standard) {
         self.init(
-            supported: {
-                let version = ProcessInfo.processInfo.operatingSystemVersion
-                return version.majorVersion == 27 && version.minorVersion == 2
-            },
+            supported: { Self.supportsCurrentOS },
             makeProcess: { NativeHUDGuardProcess() },
             restore: {
                 let state = try NativeHUDNotificationState()

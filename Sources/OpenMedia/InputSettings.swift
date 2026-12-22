@@ -6,8 +6,8 @@ struct InputSettings: View {
     @ObservedObject var keys: DirectKeys
     @ObservedObject var native: NativeHUDController
     @ObservedObject var external: ExternalFeedback
+    let shortcuts: KeyboardShortcuts
 
-    /// Native brightness and the indicator experiment share one verified macOS range.
     private var supported: Bool { NativeBrightnessBackend.supportsOSVersion(ProcessInfo.processInfo.operatingSystemVersion) }
 
     var body: some View {
@@ -37,6 +37,7 @@ struct InputSettings: View {
                 $settings.brightnessSource
             )
         }
+        if supported { KeyboardKeysSection(settings: settings, shortcuts: shortcuts) }
         if settings.usesDirectKeys {
             Section("OpenMedia key handling") {
                 switch keys.state {
@@ -79,7 +80,7 @@ struct InputSettings: View {
             }
         }
         // OpenMedia key handling suspends the guard, and other macOS versions refuse it. A saved switch stays reachable.
-        if !native.restorationRequired, !settings.usesDirectKeys, supported || settings.replaceSystemHUD {
+        if !native.restorationRequired, !settings.usesDirectKeys, NativeHUDController.supportsCurrentOS || settings.replaceSystemHUD {
             Section("macOS indicators (experimental)") {
                 Toggle("Try to hide the macOS indicators", isOn: $settings.replaceSystemHUD)
                 Text(

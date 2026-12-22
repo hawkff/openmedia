@@ -49,6 +49,12 @@ final class KeyboardController: ObservableObject {
         }
     }
 
+    /// Reads first, because macOS and other apps can change the level too.
+    func step(_ amount: Double) {
+        refresh()
+        if let value { set(value + amount) }
+    }
+
     func preview() {
         present(value ?? 0.5, true)
     }

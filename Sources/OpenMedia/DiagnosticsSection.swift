@@ -66,6 +66,7 @@ struct DiagnosticsSection: View {
         OpenMedia key handling: \(keys.state.rawValue)
         Volume keys: \(settings.volumeSource.title)
         Brightness keys: \(settings.brightnessSource.title)
+        Keyboard brightness shortcuts: \(settings.keyboardKeys.enabled ? "On" : "Off")
         Hide macOS indicators: \(suppression)
 
         Pop-ups

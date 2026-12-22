@@ -20,8 +20,8 @@ static void failure(NSError **error, NSInteger code, NSString *message) {
 
 - (BOOL)connect:(NSError **)error {
     NSOperatingSystemVersion os = NSProcessInfo.processInfo.operatingSystemVersion;
-    if (os.majorVersion != 27 || os.minorVersion != 2) {
-        failure(error, 1, @"Keyboard brightness requires macOS 27.2.");
+    if (os.majorVersion != 27 || os.minorVersion < 2) {
+        failure(error, 1, @"Keyboard brightness requires macOS 27.2 or a later version of macOS 27.");
         return NO;
     }
     if (!_client) {

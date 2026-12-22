@@ -47,6 +47,12 @@ struct PlayerSettings: View {
                 }
                 if let selectionError { Text(selectionError).settingsNote() }
             }
+            if settings.playerSource == .custom || settings.playerSource == .youtubeMusic {
+                Toggle(isOn: $settings.followChosenApp) {
+                    Text("Keep showing this app when another app is active")
+                    Text("The controls work only while it is the active player.")
+                }
+            }
             if settings.playerSource.usesSystemPlayer {
                 Text(systemNote).settingsNote()
             } else if settings.playerSource != .off {
@@ -99,6 +105,13 @@ struct PlayerSettings: View {
             Toggle("Fit width to track details", isOn: $settings.fitMediaWidth)
             HideDelay(seconds: $settings.mediaDuration)
         }
+        if #available(macOS 27.3, *), let url = URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension") {
+            Section("macOS menu bar") {
+                Text("macOS also shows Now Playing in the menu bar. To see it only in OpenMedia, turn off the player under Live Activities.")
+                    .settingsNote()
+                Link("Open Menu Bar settings", destination: url)
+            }
+        }
     }
 
     private func hidden(_ key: WritableKeyPath<FullScreenPlayback, Bool>) -> Binding<Bool> {
@@ -124,7 +137,9 @@ struct PlayerSettings: View {
         case .youtubeMusic:
             "Follows the YouTube Music desktop app. For a different client, choose Other app. For browser tabs, choose Automatic."
         default:
-            "Shows this app only while macOS selects it for Now Playing. Controls follow the active session."
+            settings.followChosenApp
+                ? "Shows this app whenever it publishes to Now Playing."
+                : "Shows this app only while macOS selects it for Now Playing. Controls follow the active session."
         }
     }
 

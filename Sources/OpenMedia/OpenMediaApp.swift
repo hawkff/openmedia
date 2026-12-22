@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
     private let keyboard = KeyboardController()
     private let external = ExternalFeedback()
     private let keys = DirectKeys()
+    private let shortcuts = KeyboardShortcuts()
     private let notch = NotchHover()
     private let alerts = DeviceAlerts()
     private let playback = PlaybackController()
@@ -156,6 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
     }
 
     private func connectLevels() {
+        shortcuts.press = { [weak self] in self?.keyboard.step($0) }
         keyboard.present = { [weak self] value, preview in
             guard let self, settings.keyboardEnabled, preview || !focusHidden.contains(.keyboard) else { return }
             hud.showKeyboard(value, isPreview: preview)
@@ -200,7 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
                 guard let self else { return }
                 hud.showMedia(playback, origin: preview ? .preview : .manual, expanded: true)
             },
-            navigation: settingsPresenter.navigation, alerts: alerts
+            navigation: settingsPresenter.navigation, alerts: alerts, shortcuts: shortcuts
         ), page: page)
     }
 
@@ -225,6 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
         notch.stop()
         alerts.stop()
         keys.stop()
+        shortcuts.stop()
         external.stop()
         playback.select(.off)
         nativeHUD.stop()
@@ -296,10 +299,13 @@ extension AppDelegate {
         hud.playerStyle = settings.playerStyle
         if !isStartupProbe { alerts.configure(settings.alertPreferences) }
         external.select(isStartupProbe ? [] : [settings.volumeSource, settings.brightnessSource])
-        playback.select(isStartupProbe ? .off : settings.playerSource, customBundleID: settings.customPlayerID)
+        playback.select(
+            isStartupProbe ? .off : settings.playerSource, customBundleID: settings.customPlayerID, followsApp: settings.followChosenApp
+        )
         playback.allowSpotifyArtwork(!isStartupProbe && settings.spotifyArtwork)
         nativeHUD.setEnabled(!isStartupProbe && settings.wantsGuard)
         keys.setEnabled(!isStartupProbe && settings.usesDirectKeys)
+        shortcuts.select(isStartupProbe ? KeyboardKeys() : settings.keyboardKeys)
         updateNotch()
         updateObservation()
     }

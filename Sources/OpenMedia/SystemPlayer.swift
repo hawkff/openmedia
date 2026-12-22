@@ -45,7 +45,9 @@ enum SystemPlayer {
         let supportedCommands: [Command]?
     }
 
-    static func decode(_ data: Data, event: Bool, source: PlayerSource, customID: String?) throws -> PlayingTrack? {
+    static func decode(
+        _ data: Data, event: Bool, source: PlayerSource, customID: String?, appName: (SystemClient) -> String? = appName
+    ) throws -> PlayingTrack? {
         guard data.count <= PlayerAdapter.limit else { throw Failure.invalidResponse }
         let item: Metadata
         if event {
@@ -56,12 +58,27 @@ enum SystemPlayer {
             guard let live = try JSONDecoder().decode(Metadata?.self, from: data) else { return nil }
             item = live
         }
-        guard let pid = item.processIdentifier, pid > 0, let playing = item.playing,
-              let title = item.title, !title.isEmpty else { return nil }
+        return try track(item, appName: appName) { source.accepts($0, customID: customID) }
+    }
+
+    /// Reads one app's players. macOS sends commands only to the active player, so this track offers none.
+    static func decodeApp(_ data: Data, appName: (SystemClient) -> String? = appName) throws -> PlayingTrack? {
+        guard data.count <= PlayerAdapter.limit else { throw Failure.invalidResponse }
+        let tracks = try JSONDecoder().decode([Metadata].self, from: data).compactMap { try track($0, appName: appName) { _ in true } }
+        var item = tracks.first(where: \.playing) ?? tracks.first
+        item?.commands = []
+        return item
+    }
+
+    private static func track(
+        _ item: Metadata, appName: (SystemClient) -> String?, accepts: (SystemClient) -> Bool
+    ) throws -> PlayingTrack? {
+        guard let pid = item.processIdentifier, pid > 0, let playing = item.playing else { return nil }
         let bundle = item.bundleIdentifier.flatMap { $0.isEmpty ? nil : $0 }
         let parent = item.parentApplicationBundleIdentifier.flatMap { $0.isEmpty ? nil : $0 }
         let client = SystemClient(pid: pid, bundle: bundle, parent: parent)
-        guard source.accepts(client, customID: customID) else { return nil }
+        let given = item.title.flatMap { $0.isEmpty ? nil : $0 }
+        guard accepts(client), let title = given ?? appName(client) else { return nil }
 
         let artist = item.artist ?? ""
         let album = item.album ?? ""
@@ -79,7 +96,7 @@ enum SystemPlayer {
         let commands = item.supportedCommands.map { Set($0.compactMap { $0.enabled == true ? $0.id : nil }) }
         return PlayingTrack(
             id: identity, title: title, artist: artist, album: album, playing: playing,
-            artwork: artwork, time: time, client: client, commands: commands
+            artwork: artwork, time: time, client: client, commands: commands, untitled: given == nil
         )
     }
 
@@ -91,7 +108,8 @@ enum SystemPlayer {
         case .next: code = 4
         case .previous: code = 5
         case .seekTo:
-            guard let time = track.time, position.isFinite, (0 ... time.duration).contains(position) else { throw Failure.unsupported }
+            guard track.commands?.isEmpty != true, let time = track.time,
+                  position.isFinite, (0 ... time.duration).contains(position) else { throw Failure.unsupported }
             return ["seek", String(Int64(position * 1e6))]
         default: throw Failure.unsupported
         }
@@ -113,6 +131,11 @@ enum SystemPlayer {
 }
 
 extension SystemPlayer {
+    static func appName(_ client: SystemClient) -> String? {
+        let parent = client.parent.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }
+        return (parent ?? NSRunningApplication(processIdentifier: client.pid))?.localizedName
+    }
+
     /// A player without a bundle identifier may not be a registered app, so only its process can be checked.
     private static func isRunning(_ client: SystemClient) -> Bool {
         // EPERM means the process exists under another user.
@@ -123,8 +146,10 @@ extension SystemPlayer {
 
 enum PlayerAdapter {
     static let limit = 12 * 1024 * 1024
-    static let snapshot = ["get", "--micros", "--no-artwork"]
-    static let updates = ["stream", "--no-diff", "--micros", "--debounce=80"]
+    static let snapshot = ["get", "--micros", "--no-artwork", "--allow-missing-title"]
+    static let updates = ["stream", "--no-diff", "--micros", "--debounce=80", "--allow-missing-title"]
+
+    static func app(_ id: String) -> [String] { ["get", "--micros", "--allow-missing-title", "--bundle-id=\(id)"] }
 
     static func run(_ arguments: [String], bundle: Bundle = .main) throws -> AsyncThrowingStream<Data, Error> {
         try Task.checkCancellation()

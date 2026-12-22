@@ -3,6 +3,13 @@ import Foundation
 import PlayerBridge
 import Testing
 
+private final class Runs: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.withLock { value } }
+    func next() -> Int { lock.withLock { value += 1; return value } }
+}
+
 struct SystemPlayerTests {
     private let metadata = #"""
     {"processIdentifier":42,"bundleIdentifier":"test.helper","parentApplicationBundleIdentifier":"test.player",
@@ -64,6 +71,65 @@ struct SystemPlayerTests {
         var toggleOnly = item
         toggleOnly.commands = [2]
         #expect(!toggleOnly.allows(.playPause))
+    }
+
+    @Test func untitledPlayersUseTheAppName() throws {
+        let bare = Data(#"{"processIdentifier":7,"bundleIdentifier":"test.chat","title":"","playing":true}"#.utf8)
+        let item = try SystemPlayer.decode(bare, event: false, source: .automatic, customID: nil) { _ in "Chat" }
+        #expect(item?.title == "Chat" && item?.untitled == true)
+        #expect(try SystemPlayer.decode(bare, event: false, source: .automatic, customID: nil) { _ in nil } == nil)
+    }
+
+    @Test func aFollowedAppPrefersItsPlayingSessionAndOffersNoControls() throws {
+        let paused = metadata.replacingOccurrences(of: "\"playing\":true", with: "\"playing\":false")
+            .replacingOccurrences(of: "\"Track\"", with: "\"Old\"")
+        let item = try #require(try SystemPlayer.decodeApp(Data("[\(paused),\(metadata)]".utf8)))
+        #expect(item.title == "Track")
+        #expect(!item.allows(.playPause) && !item.allows(.next) && !item.allows(.seekTo))
+        #expect(try SystemPlayer.decodeApp(Data("[]".utf8)) == nil)
+    }
+
+    @Test @MainActor func aStoppedHelperReconnectsAndKeepsTheTrack() async throws {
+        let runs = Runs()
+        let event = Data(#"{"type":"data","diff":false,"payload":\#(metadata)}"#.utf8)
+        let player = PlaybackController(reconnectDelay: .milliseconds(20), stream: { _ in
+            let run = runs.next()
+            return AsyncThrowingStream { output in
+                if run != 2 { output.yield(event) }
+                if run < 3 { output.finish(throwing: SystemPlayer.Failure.unavailable) }
+            }
+        })
+        defer { player.select(.off) }
+        var cleared = 0
+        player.select(.automatic)
+        player.onClear = { cleared += 1 }
+        try await wait { runs.count == 3 && player.track != nil }
+        #expect(cleared == 1)
+    }
+
+    @Test @MainActor func followingShowsTheChosenAppWhileAnotherIsActive() async throws {
+        // Finder is always running, so it can stand in for the chosen app.
+        let chosen = "com.apple.finder"
+        let other = Data(#"{"type":"data","diff":false,"payload":\#(metadata)}"#.utf8)
+        let own = Data("[\(metadata.replacingOccurrences(of: "test.player", with: chosen))]".utf8)
+        let player = PlaybackController(stream: { arguments in
+            AsyncThrowingStream { output in
+                output.yield(arguments == PlayerAdapter.updates ? other : own)
+                if arguments != PlayerAdapter.updates { output.finish() }
+            }
+        })
+        defer { player.select(.off) }
+        player.select(.custom, customBundleID: chosen)
+        try await wait { player.message.hasPrefix("Waiting for this app") }
+        #expect(player.track == nil)
+        player.select(.custom, customBundleID: chosen, followsApp: true)
+        try await wait { player.track != nil }
+        #expect(player.track?.client?.parent == chosen && player.track?.allows(.playPause) == false)
+    }
+
+    @MainActor private func wait(until done: () -> Bool) async throws {
+        for _ in 0 ..< 200 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(done())
     }
 
     @Test func missingOrUnusableDataDoesNotCreateATrack() throws {

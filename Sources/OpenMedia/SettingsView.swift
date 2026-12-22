@@ -37,6 +37,7 @@ struct SettingsView: View {
     let showMedia: (Bool) -> Void
     @ObservedObject var navigation: SettingsNavigation
     var alerts = DeviceAlerts()
+    var shortcuts = KeyboardShortcuts()
     @ObservedObject var updates = UpdateChecker.shared
     @State private var confirmReset = false
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -81,7 +82,8 @@ struct SettingsView: View {
                 Form {
                     switch page {
                     case .appearance: appearance
-                    case .input: InputSettings(settings: settings, keys: keys, native: nativeHUD, external: external)
+                    case .input:
+                        InputSettings(settings: settings, keys: keys, native: nativeHUD, external: external, shortcuts: shortcuts)
                     case .audio: audioSettings
                     case .display: display
                     case .player: PlayerSettings(settings: settings, playback: playback, showMedia: showMedia)
@@ -164,6 +166,7 @@ struct SettingsView: View {
         Section("Level indicators") {
             Toggle("Show volume", isOn: $settings.volumeHUDEnabled)
             Toggle("Show brightness", isOn: $settings.brightnessHUDEnabled)
+            Toggle("Show keyboard brightness", isOn: $settings.keyboardEnabled)
             if settings.volumeSource == .system || settings.brightnessSource == .system {
                 Button("Choose how hardware keys work…") { navigation.page = .input }
                 Text("By default, macOS shows its own indicator for hardware keys. The controls in OpenMedia use the style above.")

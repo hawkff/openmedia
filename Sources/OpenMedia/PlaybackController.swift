@@ -2,30 +2,10 @@ import AppKit
 import Combine
 import PlayerBridge
 
-private actor PlayerConnection {
-    static let shared = PlayerConnection()
-
-    func perform(
-        _ action: OMPlayerAction, source: PlayerSource, pid: pid_t, track: (id: String, position: Double), ask: Bool
-    ) async throws -> PlayingTrack? {
-        try Task.checkCancellation()
-        guard let id = source.bundleID, NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == id else {
-            throw NSError(domain: NSOSStatusErrorDomain, code: -600)
-        }
-        let result = try OMPlayerBridge.perform(action, pid: pid, previousTrack: track.id, position: track.position, askAccess: ask)
-        guard let title = result["title"] as? String, let identity = result["id"] as? String else { return nil }
-        return PlayingTrack(
-            id: identity, title: title, artist: result["artist"] as? String ?? "", album: result["album"] as? String ?? "",
-            playing: result["playing"] as? Bool ?? false, artwork: (result["artwork"] as? Data).flatMap(SpotifyArtwork.thumbnail),
-            artworkURL: (result["artworkURL"] as? String).flatMap(URL.init(string:)),
-            time: TrackTime(elapsed: result["elapsed"] as? Double, duration: result["duration"] as? Double)
-        )
-    }
-}
-
 @MainActor
 final class PlaybackController: ObservableObject {
     typealias Perform = @Sendable (OMPlayerAction, PlayerSource, pid_t, String, Double, Bool) async throws -> PlayingTrack?
+    typealias Stream = @Sendable ([String]) throws -> AsyncThrowingStream<Data, Error>
     @Published private(set) var track: PlayingTrack?
     @Published private(set) var message = "Now Playing is off."
     @Published private(set) var needsAccess = false
@@ -33,6 +13,10 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var commandError: String?
     @Published private(set) var source = PlayerSource.off
     private var customID: String?
+    private var followsApp = false
+    private var following: Task<Void, Never>?
+    private let stream: Stream
+    private let reconnectDelay: Duration
     private var systemCommand: Task<Void, Never>?
     private(set) var pid: pid_t?
     private var downloadsEnabled = false
@@ -54,6 +38,8 @@ final class PlaybackController: ObservableObject {
     init(
         coverRetryDelay: Duration = .seconds(30),
         settleDelay: Duration = .milliseconds(500),
+        reconnectDelay: Duration = .seconds(1),
+        stream: @escaping Stream = { try PlayerAdapter.run($0) },
         download: @escaping @Sendable (URL) async -> Data? = { await SpotifyArtwork.download($0) },
         resolve: @escaping (PlayerSource) -> pid_t? = { source in
             source.bundleID.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first?.processIdentifier }
@@ -64,15 +50,20 @@ final class PlaybackController: ObservableObject {
     ) {
         self.coverRetryDelay = coverRetryDelay
         self.settleDelay = settleDelay
+        self.reconnectDelay = reconnectDelay
+        self.stream = stream
         self.download = download
         self.resolve = resolve
         self.perform = perform
     }
 
-    func select(_ newSource: PlayerSource, customBundleID: String? = nil) {
+    func select(_ newSource: PlayerSource, customBundleID: String? = nil, followsApp: Bool = false) {
         let filter = newSource == .custom ? customBundleID : nil
-        guard source != newSource || customID != filter else { return }
+        let follows = followsApp && [.custom, .youtubeMusic].contains(newSource)
+        guard source != newSource || customID != filter || self.followsApp != follows else { return }
         task?.cancel()
+        stopFollowing()
+        self.followsApp = follows
         systemCommand?.cancel()
         customID = filter
         source = newSource
@@ -291,6 +282,7 @@ extension PlaybackController {
 
     private func observeSystem() {
         task?.cancel()
+        stopFollowing()
         guard source != .custom || customID?.isEmpty == false else {
             message = "Choose an app that publishes to Now Playing."
             return
@@ -298,31 +290,88 @@ extension PlaybackController {
         let source = source
         let filter = customID
         message = "Waiting for macOS Now Playing."
-        task = Task { [weak self] in
-            do {
-                for try await data in try PlayerAdapter.run(PlayerAdapter.updates) {
-                    let next = try await Self.decodeUpdate(data, source: source, customID: filter)
-                    guard !Task.isCancelled, let self else { return }
-                    if let next, let client = next.client {
-                        let previous = track
-                        if next.change(from: previous) != nil {
-                            systemCommand?.cancel()
-                            sending = false
-                            commandError = nil
-                        }
-                        pid = client.pid
-                        update(next, previous: previous, retryArtwork: false)
-                    } else {
-                        if track != nil { clear() }
-                        message = source == .automatic ? "Nothing is playing." : "Waiting for this app to become the active player."
+        task = Task { [weak self, stream, reconnectDelay] in
+            var failures = 0
+            while !Task.isCancelled {
+                let started = ContinuousClock.now
+                do {
+                    for try await data in try stream(PlayerAdapter.updates) {
+                        let next = try await Self.decodeUpdate(data, source: source, customID: filter)
+                        guard !Task.isCancelled else { return }
+                        self?.receiveUpdate(next)
                     }
-                }
-            } catch {
-                guard !Task.isCancelled, let self else { return }
-                clear()
-                message = "macOS Now Playing is unavailable. Reconnect or choose a direct player."
+                } catch {}
+                guard !Task.isCancelled else { return }
+                failures = .now - started > .seconds(30) ? 1 : failures + 1
+                self?.systemPlayerStopped(clearing: failures > 1)
+                // Double the wait up to 30 seconds, so a broken helper can't restart in a tight loop.
+                do { try await Task.sleep(for: min(.seconds(30), reconnectDelay * (1 << min(failures - 1, 5)))) } catch { return }
             }
         }
+    }
+
+    private func systemPlayerStopped(clearing: Bool) {
+        AppDiagnostic.record("Now Playing helper stopped. Reconnecting.")
+        if clearing, track != nil { clear() }
+        message = "macOS Now Playing stopped. Reconnecting…"
+    }
+
+    private func receiveUpdate(_ next: PlayingTrack?) {
+        if next == nil, followsApp, let id = source == .custom ? customID : PlayerSource.youtubeMusicID {
+            follow(id)
+        } else {
+            stopFollowing()
+            show(next)
+        }
+    }
+
+    private func show(_ next: PlayingTrack?) {
+        // An app can register a player before it plays anything. Without a title, wait until it does.
+        if let next, let client = next.client, next.playing || !next.untitled || client == track?.client {
+            let previous = track
+            if next.change(from: previous) != nil {
+                systemCommand?.cancel()
+                sending = false
+                commandError = nil
+            }
+            pid = client.pid
+            update(next, previous: previous, retryArtwork: false)
+        } else {
+            if track != nil { clear() }
+            message = source == .automatic ? "Nothing is playing." : "Waiting for this app to become the active player."
+        }
+    }
+
+    /// Reads the chosen app directly while macOS treats another app as the active player.
+    private func follow(_ id: String) {
+        guard following == nil else { return }
+        following = Task { [weak self, stream] in
+            while !Task.isCancelled {
+                do {
+                    var next: PlayingTrack?
+                    if !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty {
+                        let artwork = self?.track?.artwork == nil ? [] : ["--no-artwork"]
+                        for try await data in try stream(PlayerAdapter.app(id) + artwork) {
+                            next = try await Self.decodeApp(data)
+                        }
+                    }
+                    guard !Task.isCancelled else { return }
+                    self?.show(next)
+                } catch {
+                    // Keep the last reading. The next one may succeed.
+                }
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            }
+        }
+    }
+
+    private func stopFollowing() {
+        following?.cancel()
+        following = nil
+    }
+
+    private nonisolated static func decodeApp(_ data: Data) async throws -> PlayingTrack? {
+        try SystemPlayer.decodeApp(data)
     }
 
     private nonisolated static func decodeUpdate(_ data: Data, source: PlayerSource, customID: String?) async throws -> PlayingTrack? {

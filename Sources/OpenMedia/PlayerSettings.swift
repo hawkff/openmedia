@@ -68,15 +68,7 @@ struct PlayerSettings: View {
         }
         if settings.hudStyle == .notch {
             Section("Camera notch") {
-                VStack(spacing: 12) {
-                    MediaNotchStrip(
-                        player: playback, preview: playback.track == nil, gap: CGSize(width: 179, height: 32),
-                        style: settings.playerStyle, motion: settings.hudMotion
-                    )
-                    Text("Notch preview").font(.caption).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, 6)
+                NotchPreview(player: playback, sample: playback.track == nil, style: settings.playerStyle, motion: settings.hudMotion)
                 widget("Leading", $settings.playerStyle.leading)
                 widget("Trailing", $settings.playerStyle.trailing)
                 Toggle("Keep widgets beside the camera", isOn: $settings.dockAtNotch)
@@ -157,5 +149,27 @@ struct PlayerSettings: View {
         selectionError = nil
         settings.customPlayerID = id
         if settings.playerSource != .custom { settings.playerSource = .custom }
+    }
+}
+
+struct NotchPreview: View {
+    let player: PlaybackController
+    let sample: Bool
+    let style: PlayerStyle
+    let motion: HUDMotion
+
+    var body: some View {
+        let gap = CGSize(width: 179, height: 32)
+        VStack(spacing: 12) {
+            // The strip is empty between songs, and a frame around an empty view takes no space. Draw it over a fixed one,
+            // or the form can size the row without it and cut it off.
+            Color.clear.frame(height: gap.height).overlay {
+                MediaNotchStrip(player: player, preview: sample, gap: gap, style: style, motion: motion).fixedSize()
+            }
+            Text("Notch preview").font(.caption).foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 6)
     }
 }

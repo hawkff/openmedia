@@ -113,12 +113,13 @@ struct HotKey: Equatable {
 
 extension AppSettings {
     /// Every hot key to register now. Brightness needs a macOS version that OpenMedia can control.
-    func hotKeys(brightnessWorks: Bool) -> [HotKey] {
+    /// The Mac's own brightness keys stay with macOS until there is a display to change.
+    func hotKeys(brightnessWorks: Bool, displayReady: Bool) -> [HotKey] {
         let custom = LevelGroup.allCases.flatMap { group -> [HotKey] in
             guard let saved = shortcuts[group], saved.enabled, brightnessWorks || group == .sound else { return [] }
             return group.keys.compactMap { key in saved[key].map { HotKey(key: key, shortcut: $0, exclusive: saved.priority) } }
         }
-        return custom + (brightnessWorks && brightnessSource == .direct ? HotKey.brightnessKeys : [])
+        return custom + (brightnessWorks && displayReady && brightnessSource == .direct ? HotKey.brightnessKeys : [])
     }
 }
 
@@ -135,6 +136,7 @@ final class LevelHotKeys: ObservableObject {
     private var registered: [EventHotKeyRef] = []
     private var handler: EventHandlerRef?
     private var repeating: Task<Void, Never>?
+    private var held: Int?
 
     func select(_ keys: [HotKey]) {
         wanted = keys
@@ -204,6 +206,7 @@ final class LevelHotKeys: ObservableObject {
 
     private func unregister() {
         repeating?.cancel()
+        held = nil
         registered.forEach { UnregisterEventHotKey($0) }
         registered = []
         if let handler { RemoveEventHandler(handler) }
@@ -213,8 +216,12 @@ final class LevelHotKeys: ObservableObject {
     }
 
     func receive(_ index: Int, down: Bool, delay: Double = NSEvent.keyRepeatDelay, interval: Double = NSEvent.keyRepeatInterval) {
+        // Releasing an earlier key must not stop the one held now.
+        guard down || index == held else { return }
         repeating?.cancel()
+        held = nil
         guard down, current.indices.contains(index) else { return }
+        held = index
         let key = current[index]
         press(key, false)
         guard key.key != .mute else { return }

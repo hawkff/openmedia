@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @main @MainActor
@@ -25,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
     private let external = ExternalFeedback()
     private let keys = DirectKeys()
     private let hotKeys = LevelHotKeys()
+    private var displayReady = false
+    private var displayWatch: AnyCancellable?
     private let notch = NotchHover()
     private let alerts = DeviceAlerts()
     private let playback = PlaybackController()
@@ -156,9 +159,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
     }
 
     private func connectLevels() {
+        displayWatch = brightness.$snapshot.combineLatest(brightness.$errorMessage)
+            .map { snapshot, error in snapshot != nil && error == nil }.removeDuplicates()
+            .sink { [weak self] ready in
+                self?.displayReady = ready
+                self?.updateHotKeys()
+            }
         hotKeys.press = { [weak self] in self?.press($0, repeating: $1) }
         keyboard.present = { [weak self] value, preview in
-            guard let self, settings.keyboardEnabled, preview || !focusHidden.contains(.keyboard) else { return }
+            guard let self, preview || (settings.keyboardEnabled && !focusHidden.contains(.keyboard)) else { return }
             hud.showKeyboard(value, isPreview: preview)
         }
         external.received = { [weak self] source, event in
@@ -235,6 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
     }
 
     func applicationWillTerminate(_: Notification) {
+        displayWatch = nil
         notch.stop()
         alerts.stop()
         keys.stop()
@@ -316,7 +326,7 @@ extension AppDelegate {
         playback.allowSpotifyArtwork(!isStartupProbe && settings.spotifyArtwork)
         nativeHUD.setEnabled(!isStartupProbe && settings.wantsGuard)
         keys.setEnabled(!isStartupProbe && settings.usesDirectKeys)
-        hotKeys.select(isStartupProbe ? [] : settings.hotKeys(brightnessWorks: NativeBrightnessBackend.supportsCurrentOS))
+        updateHotKeys()
         updateNotch()
         updateObservation()
     }
@@ -327,6 +337,11 @@ extension AppDelegate {
             player: playback, policy: settings.hudScreen, dock: enabled && settings.dockAtNotch,
             expand: enabled && settings.revealAtNotch, hud: hud
         )
+    }
+
+    private func updateHotKeys() {
+        let works = NativeBrightnessBackend.supportsCurrentOS
+        hotKeys.select(isStartupProbe ? [] : settings.hotKeys(brightnessWorks: works, displayReady: displayReady))
     }
 
     private func updateObservation() {

@@ -42,14 +42,15 @@ struct LevelShortcutsTests {
 
     @Test func registersOnlyWhatIsOnAndCanWork() throws {
         let settings = try settings()
-        #expect(settings.hotKeys(brightnessWorks: true).isEmpty)
+        #expect(settings.hotKeys(brightnessWorks: true, displayReady: true).isEmpty)
         for group in LevelGroup.allCases { settings.shortcuts[group]?.enabled = true }
-        #expect(settings.hotKeys(brightnessWorks: true).map(\.key) == LevelGroup.allCases.flatMap(\.keys))
-        #expect(settings.hotKeys(brightnessWorks: false).map(\.key) == LevelGroup.sound.keys)
+        #expect(settings.hotKeys(brightnessWorks: true, displayReady: true).map(\.key) == LevelGroup.allCases.flatMap(\.keys))
+        #expect(settings.hotKeys(brightnessWorks: false, displayReady: true).map(\.key) == LevelGroup.sound.keys)
         for group in LevelGroup.allCases { settings.shortcuts[group]?.enabled = false }
         settings.brightnessSource = .direct
-        #expect(settings.hotKeys(brightnessWorks: true) == HotKey.brightnessKeys)
-        #expect(settings.hotKeys(brightnessWorks: false).isEmpty)
+        #expect(settings.hotKeys(brightnessWorks: true, displayReady: true) == HotKey.brightnessKeys)
+        #expect(settings.hotKeys(brightnessWorks: false, displayReady: true).isEmpty)
+        #expect(settings.hotKeys(brightnessWorks: true, displayReady: false).isEmpty)
     }
 
     @Test func holdingRepeatsUntilReleaseAndMuteDoesNot() async throws {
@@ -63,6 +64,8 @@ struct LevelShortcutsTests {
         let mute = HotKey(key: .mute, shortcut: KeyShortcut(107, flags, "F14"), exclusive: false)
         hotKeys.select([up, mute])
         hotKeys.receive(0, down: true, delay: 0, interval: 0)
+        // The release of another key arrives late.
+        hotKeys.receive(1, down: false)
         for _ in 0 ..< 200 where presses.count < 3 { try await Task.sleep(for: .milliseconds(10)) }
         hotKeys.receive(0, down: false)
         let count = presses.count

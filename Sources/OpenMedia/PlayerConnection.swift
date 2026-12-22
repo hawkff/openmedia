@@ -1,6 +1,11 @@
 import AppKit
 import PlayerBridge
 
+extension PlaybackController {
+    typealias Perform = @Sendable (OMPlayerAction, PlayerSource, pid_t, String, Double, Bool) async throws -> PlayingTrack?
+    typealias Stream = @Sendable ([String]) throws -> AsyncThrowingStream<Data, Error>
+}
+
 actor PlayerConnection {
     private static let shared = PlayerConnection()
 

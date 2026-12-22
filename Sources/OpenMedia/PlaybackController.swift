@@ -4,9 +4,9 @@ import PlayerBridge
 
 @MainActor
 final class PlaybackController: ObservableObject {
-    typealias Perform = @Sendable (OMPlayerAction, PlayerSource, pid_t, String, Double, Bool) async throws -> PlayingTrack?
-    typealias Stream = @Sendable ([String]) throws -> AsyncThrowingStream<Data, Error>
     @Published private(set) var track: PlayingTrack?
+    /// Set while the player reports nothing and its last track is still shown.
+    @Published private(set) var silentSince: Date?
     @Published private(set) var message = "Now Playing is off."
     @Published private(set) var needsAccess = false
     @Published private(set) var sending = false
@@ -88,7 +88,7 @@ final class PlaybackController: ObservableObject {
     }
 
     func send(_ action: OMPlayerAction) {
-        guard action != .read, action != .seekTo, let pid, let track, !sending else { return }
+        guard action != .read, action != .seekTo, let pid, let track, !sending, !waiting else { return }
         if source.usesSystemPlayer {
             sendSystem(action, expected: track)
         } else if resolve(source) == pid {
@@ -97,7 +97,7 @@ final class PlaybackController: ObservableObject {
     }
 
     func seek(to position: Double, trackID: String) {
-        guard let pid, !sending, let track, track.id == trackID,
+        guard let pid, !sending, !waiting, let track, track.id == trackID,
               let time = track.time, position.isFinite, (0 ... time.duration).contains(position) else { return }
         if source.usesSystemPlayer {
             sendSystem(.seekTo, expected: track, position: position)
@@ -152,6 +152,7 @@ final class PlaybackController: ObservableObject {
         cancelCover()
         ending.cancel()
         borrowedCover.cancel()
+        silentSince = nil
         pid = nil
         track = nil
         onClear?()
@@ -283,8 +284,6 @@ extension PlaybackController {
         }
     }
 
-    var activeBundleID: String? { track?.client?.parent ?? track?.client?.bundle ?? source.bundleID }
-
     private func observeSystem() {
         task?.cancel()
         stopFollowing()
@@ -331,6 +330,7 @@ extension PlaybackController {
         // An app can register a player before it plays anything. Without a title, wait until it does.
         if var next, let client = next.client, next.playing || !next.untitled || client == track?.client {
             ending.cancel()
+            if waiting { silentSince = nil }
             let previous = track
             if next.artwork != nil {
                 borrowedCover.cancel()
@@ -348,7 +348,9 @@ extension PlaybackController {
             update(next, previous: previous, retryArtwork: false)
         } else if let client = track?.client, SystemPlayer.exists(client) {
             // Browsers leave Now Playing for up to a few seconds between songs. Keep the last one until the next arrives.
-            if !ending.running { ending.start(songGap) { [weak self] in self?.showNothing() } }
+            guard !waiting else { return }
+            silentSince = .now
+            ending.start(songGap) { [weak self] in self?.showNothing() }
         } else {
             showNothing()
         }

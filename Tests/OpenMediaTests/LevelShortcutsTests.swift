@@ -150,16 +150,20 @@ struct LevelShortcutsTests {
         let hud = HUDPresenter(cameraHousing: { _ in camera })
         defer { hud.stop() }
         (hud.style, hud.notchLayout, hud.notchThickness, hud.motion) = (.notch, .sides, 2, .animate)
+        hud.duration = 5
         hud.showKeyboard(0.31, isPreview: false)
-        try await Task.sleep(for: .milliseconds(500))
         let panel = try #require(hud.panel)
         #expect(panel.isVisible && panel.frame.width == 421 && panel.frame.maxY == screen.frame.maxY)
         let view = try #require(panel.contentView)
-        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        let row = bitmap.pixelsHigh / 2
-        let lit = (0 ..< bitmap.pixelsWide).filter { (bitmap.colorAt(x: $0, y: row)?.brightnessComponent ?? 0) > 0.6 }
-        #expect(!lit.isEmpty)
+        func isLit() -> Bool {
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return false }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            let row = bitmap.pixelsHigh / 2
+            return (0 ..< bitmap.pixelsWide).contains { (bitmap.colorAt(x: $0, y: row)?.brightnessComponent ?? 0) > 0.6 }
+        }
+        // The meter fades in, which takes longer on a busy machine.
+        for _ in 0 ..< 100 where !isLit() { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(isLit())
         try save(view, as: "keyboard-brightness-sides")
     }
 }

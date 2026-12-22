@@ -106,20 +106,32 @@ struct SystemPlayerTests {
         player.select(.automatic)
         var cleared = 0
         player.onClear = { cleared += 1 }
+        var shown = [PlaybackChange]()
+        player.onReveal = { shown.append($0) }
         feed.yield(song("One", cover: true))
         try await wait { player.track?.artwork != nil }
         feed.yield(empty)
-        try await Task.sleep(for: .milliseconds(120))
-        #expect(player.track?.title == "One")
+        try await wait { player.waiting }
+        // It looks stopped at once, but the track itself stays as it was.
+        #expect(player.track?.title == "One" && player.waiting && player.track?.playing == true)
+        player.send(.playPause)
+        #expect(!player.sending && player.commandError == nil)
+        // The same song can come back unchanged.
+        feed.yield(song("One", cover: true))
+        try await wait { !player.waiting }
+        feed.yield(empty)
+        try await wait { player.waiting }
         feed.yield(song("Two", cover: false))
         try await wait { player.track?.title == "Two" }
+        #expect(!player.waiting)
         #expect(player.track?.artwork != nil)
         try await Task.sleep(for: .milliseconds(400))
         #expect(cleared == 0 && player.track?.title == "Two")
         try await wait { player.track?.artwork == nil }
         feed.yield(empty)
         try await wait { player.track == nil }
-        #expect(cleared == 1 && player.message == "Nothing is playing.")
+        #expect(cleared == 1 && player.message == "Nothing is playing." && !player.waiting)
+        #expect(!shown.contains(.pause) && !shown.contains(.play))
         // No process has this identifier, so nothing can follow and the song goes at once.
         feed.yield(song("Three", cover: false, pid: .max))
         try await wait { player.track?.title == "Three" }

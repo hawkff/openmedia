@@ -40,6 +40,7 @@ struct MediaPopup: View {
 
     var body: some View {
         if let track = preview ? PlayingTrack.preview : player.track {
+            let waiting = !preview && player.waiting
             VStack(spacing: 12) {
                 HStack(spacing: 10) {
                     if preview {
@@ -50,7 +51,7 @@ struct MediaPopup: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(track.playing ? "Pause" : "Play")
-                        .disabled(player.sending || !track.allows(.playPause))
+                        .disabled(player.sending || waiting || !track.allows(.playPause))
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         Text(track.title).font(.system(size: 14, weight: .semibold))
@@ -61,19 +62,22 @@ struct MediaPopup: View {
                     }
                     .lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 0)
-                    PlayerWidget(kind: .bars, track: track, size: 20, motion: motion)
+                    PlayerWidget(kind: .bars, track: track, size: 20, motion: motion, stopped: waiting)
                         .accessibilityHidden(true)
                     if let close { DismissTrack(close: close) }
                 }
                 if let time = track.time {
-                    TrackScrubber(time: time, playing: !preview && track.playing, tint: close == nil ? nil : track.accent) {
+                    TrackScrubber(
+                        time: time, playing: !preview && track.playing, until: preview ? nil : player.silentSince,
+                        tint: close == nil ? nil : track.accent
+                    ) {
                         player.seek(to: $0, trackID: track.id)
                     }
                     .id(track.id)
-                    .disabled(preview || player.sending || !track.allows(.seekTo))
+                    .disabled(preview || player.sending || waiting || !track.allows(.seekTo))
                 }
                 if style.showControls {
-                    transport(track).disabled(preview || player.sending)
+                    transport(track).disabled(preview || player.sending || waiting)
                 }
             }
             .background {
@@ -131,6 +135,8 @@ struct MediaPopup: View {
 private struct TrackScrubber: View {
     let time: TrackTime
     let playing: Bool
+    /// The moment playback went quiet. The position stops there.
+    let until: Date?
     let tint: Color?
     let seek: (Double) -> Void
     @FocusState private var focused: Bool
@@ -139,7 +145,7 @@ private struct TrackScrubber: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let position = draft ?? time.position(at: context.date, playing: playing)
+            let position = draft ?? time.position(at: min(context.date, until ?? context.date), playing: playing)
             HStack(spacing: 8) {
                 Text(clock(position))
                 Slider(value: Binding(get: { position }, set: { value in
@@ -224,4 +230,11 @@ struct CompactMediaPopup: View {
             .accessibilityAction(.escape, close)
         }
     }
+}
+
+extension PlaybackController {
+    var activeBundleID: String? { track?.client?.parent ?? track?.client?.bundle ?? source.bundleID }
+
+    /// The last track stays on screen in case the next one follows. No command can reach the player until then.
+    var waiting: Bool { silentSince != nil }
 }

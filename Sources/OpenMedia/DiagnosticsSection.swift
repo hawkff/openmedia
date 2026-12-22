@@ -66,7 +66,7 @@ struct DiagnosticsSection: View {
         OpenMedia key handling: \(keys.state.rawValue)
         Volume keys: \(settings.volumeSource.title)
         Brightness keys: \(settings.brightnessSource.title)
-        Keyboard brightness shortcuts: \(settings.keyboardKeys.enabled ? "On" : "Off")
+        Own shortcuts: \(ownShortcuts)
         Hide macOS indicators: \(suppression)
 
         Pop-ups
@@ -85,6 +85,11 @@ struct DiagnosticsSection: View {
         Recent status (last 30 minutes, up to 100 entries)
         \(AppDiagnostic.recentEntries())
         """
+    }
+
+    private var ownShortcuts: String {
+        let on = LevelGroup.allCases.filter { settings.shortcuts[$0]?.enabled == true }.map(\.name)
+        return on.isEmpty ? "Off" : on.joined(separator: ", ")
     }
 
     private var suppression: String {
@@ -112,9 +117,8 @@ struct DiagnosticsSection: View {
     }
 
     private var keyboardStatus: String {
-        if !settings.keyboardEnabled { return "Off" }
         if keyboard.error != nil { return "Unavailable" }
-        return keyboard.value == nil ? "No reading. Open Display to check." : "Last reading available"
+        return keyboard.value == nil ? "No reading. Open Keyboard light to check." : "Last reading available"
     }
 
     private var playerStatus: String {

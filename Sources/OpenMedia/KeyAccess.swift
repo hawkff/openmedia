@@ -47,7 +47,7 @@ struct KeyAccessGuide: View {
                 "After an update, select OpenMedia in the list, click −, then add it again. "
                     + "If nothing changes here, quit and reopen OpenMedia."
             ).settingsNote()
-            Text("To skip this, choose macOS for both sets of keys above. Keyboard brightness shortcuts and Now Playing work without it.")
+            Text("To skip this, choose macOS for both sets of keys above. Your own shortcuts and Now Playing work without it.")
                 .settingsNote()
         } else {
             Text("OpenMedia needs access under \(access.page) to handle these keys. Until you allow it, macOS handles them.").settingsNote()

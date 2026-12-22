@@ -58,7 +58,7 @@ final class AudioController: ObservableObject {
     }
 
     func directAction(for key: LevelKey) -> LevelKeyFilter.Action? {
-        guard running, !requiresRefresh, errorMessage == nil, !key.isDisplay, let snapshot else { return nil }
+        guard running, !requiresRefresh, errorMessage == nil, key.group == .sound, let snapshot else { return nil }
         if key == .mute {
             guard snapshot.canSetMute, snapshot.isMuted != nil else { return nil }
         } else {

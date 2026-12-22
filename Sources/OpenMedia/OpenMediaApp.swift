@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
     private let keyboard = KeyboardController()
     private let external = ExternalFeedback()
     private let keys = DirectKeys()
-    private let shortcuts = KeyboardShortcuts()
+    private let hotKeys = LevelHotKeys()
     private let notch = NotchHover()
     private let alerts = DeviceAlerts()
     private let playback = PlaybackController()
@@ -124,9 +124,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
     private func connectKeys() {
         keys.resolve = { [weak self] key in
             guard let self else { return nil }
-            if key.isDisplay {
-                return settings.brightnessSource == .direct ? brightness.directAction() : nil
-            }
+            if key.group == .display { return settings.brightnessSource == .direct ? brightness.directAction() : nil }
+            if key.group == .keyboard { return nil }
             guard settings.volumeSource == .direct, let action = controller.directAction(for: key) else { return nil }
             return { [weak self] step in
                 if self?.settings.volumeSource == .direct { action(step) }
@@ -157,7 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
     }
 
     private func connectLevels() {
-        shortcuts.press = { [weak self] in self?.keyboard.step($0) }
+        hotKeys.press = { [weak self] in self?.press($0, repeating: $1) }
         keyboard.present = { [weak self] value, preview in
             guard let self, settings.keyboardEnabled, preview || !focusHidden.contains(.keyboard) else { return }
             hud.showKeyboard(value, isPreview: preview)
@@ -167,6 +166,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
             if settings.accepts(event, from: source), !focusHidden.contains(event.isBrightness ? .display : .volume) {
                 hud.showExternal(event)
             }
+        }
+    }
+
+    private func press(_ hotKey: HotKey, repeating: Bool) {
+        let step = hotKey.key.step(fine: hotKey.fine)
+        if !repeating { AppDiagnostic.record("Pressed \(hotKey.hardware ? "Mac key" : "shortcut"): \(hotKey.key.group.name), \(hotKey.key.title)") }
+        switch hotKey.key.group {
+        case .sound: controller.directAction(for: hotKey.key)?(step)
+        case .display: brightness.directAction()?(step)
+        case .keyboard:
+            keyboard.step(step)
+            if !repeating, let error = keyboard.error { AppDiagnostic.record("Keyboard light: \(error)") }
         }
     }
 
@@ -202,7 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
                 guard let self else { return }
                 hud.showMedia(playback, origin: preview ? .preview : .manual, expanded: true)
             },
-            navigation: settingsPresenter.navigation, alerts: alerts, shortcuts: shortcuts
+            navigation: settingsPresenter.navigation, alerts: alerts, hotKeys: hotKeys
         ), page: page)
     }
 
@@ -227,7 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
         notch.stop()
         alerts.stop()
         keys.stop()
-        shortcuts.stop()
+        hotKeys.stop()
         external.stop()
         playback.select(.off)
         nativeHUD.stop()
@@ -305,7 +316,7 @@ extension AppDelegate {
         playback.allowSpotifyArtwork(!isStartupProbe && settings.spotifyArtwork)
         nativeHUD.setEnabled(!isStartupProbe && settings.wantsGuard)
         keys.setEnabled(!isStartupProbe && settings.usesDirectKeys)
-        shortcuts.select(isStartupProbe || !NativeBrightnessBackend.supportsCurrentOS ? KeyboardKeys() : settings.keyboardKeys)
+        hotKeys.select(isStartupProbe ? [] : settings.hotKeys(brightnessWorks: NativeBrightnessBackend.supportsCurrentOS))
         updateNotch()
         updateObservation()
     }
@@ -324,7 +335,7 @@ extension AppDelegate {
         brightness.setSystemObservation(
             observe && settings.brightnessHUDEnabled && settings.brightnessSource == .system,
             // An unsupported macOS version can never return a reading, so don't poll for one.
-            direct: !isStartupProbe && settings.brightnessSource == .direct
+            direct: !isStartupProbe && (settings.brightnessSource == .direct || settings.shortcuts[.display]?.enabled == true)
                 && NativeBrightnessBackend.supportsCurrentOS
         )
     }

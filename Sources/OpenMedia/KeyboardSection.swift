@@ -65,7 +65,7 @@ struct KeyboardSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Keyboard backlight", systemImage: "light.max").font(.headline)
+            Label("Built-in keyboard", systemImage: "light.max").font(.headline)
             LevelSlider(
                 label: "Keyboard brightness", percentage: keyboard.value.map { Int(($0 * 100).rounded()) },
                 value: Binding(get: { keyboard.value ?? 0 }, set: { keyboard.set($0) })
@@ -76,7 +76,7 @@ struct KeyboardSection: View {
             HStack {
                 Button("Refresh keyboard") { keyboard.refresh() }
                 Spacer()
-                Button("Preview backlight") { keyboard.preview() }
+                Button("Preview keyboard light") { keyboard.preview() }
             }
         }
         .onAppear { keyboard.refresh() }

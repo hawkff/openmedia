@@ -199,8 +199,8 @@ struct AppSettingsTests {
         let settings = AppSettings(defaults: defaults)
         settings.replaceSystemHUD = true
         settings.keyboardEnabled = true
-        settings.keyboardKeys.enabled = true
-        settings.keyboardKeys.priority = true
+        settings.shortcuts[.keyboard]?.enabled = true
+        settings.shortcuts[.keyboard]?.priority = true
         settings.followChosenApp = true
         settings.playerSource = .music
         settings.fitMediaWidth = true
@@ -210,7 +210,8 @@ struct AppSettingsTests {
         let saved = AppSettings(defaults: defaults)
         #expect(notifications == 1)
         #expect(saved.replaceSystemHUD && saved.keyboardEnabled)
-        #expect(saved.keyboardKeys.enabled && saved.keyboardKeys.priority && !saved.followChosenApp)
+        #expect(saved.shortcuts[.keyboard]?.enabled == true && saved.shortcuts[.keyboard]?.priority == true && !saved.followChosenApp)
+        #expect(saved.shortcuts[.sound] == .standard(.sound))
         #expect(saved.playerSource == .off && !saved.fitMediaWidth)
         #expect(saved.hudDuration == 1.3 && saved.mediaDuration == 2)
     }

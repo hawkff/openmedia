@@ -49,12 +49,17 @@ struct PlayerWidgetTests {
         #expect(strip.ignoresMouseEvents && !child.ignoresMouseEvents && child.isVisible)
         #expect(child.frame.maxX <= camera.rect.minX + 0.5)
         #expect(child.frame.maxY == camera.rect.maxY)
-        let button = try #require(child.contentView as? NSButton)
+        // A new song updates the strip in place and gives it fresh buttons.
+        hover.update(player: player, policy: .active, dock: true, expand: false, hud: hud)
+        #expect(hover.panel === strip && strip.isVisible && !child.isVisible)
+        #expect(strip.childWindows?.count == 2)
+        let fresh = try #require(strip.childWindows?.first)
+        let button = try #require(fresh.contentView as? NSButton)
         let action = try #require(button.action)
         #expect(NSApp.sendAction(action, to: button.target, from: button))
         #expect(player.sending)
         hover.stop()
-        #expect(!child.isVisible && !strip.isVisible)
+        #expect(!fresh.isVisible && !strip.isVisible)
     }
 
     @Test func coverActionsDoNotHideUnrelatedTrackChanges() {

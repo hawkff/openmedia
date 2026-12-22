@@ -30,7 +30,10 @@ final class PlaybackController: ObservableObject {
     private let perform: Perform
     private let resolve: (PlayerSource) -> pid_t?
     private let settleDelay: Duration
-    private var settling: Task<Void, Never>?
+    private let settling = Countdown()
+    private let songGap: Duration
+    private let ending = Countdown()
+    private let borrowedCover = Countdown()
     private var announced: PlayingTrack?
     var onChange: (() -> Void)?
     var onReveal: ((PlaybackChange) -> Void)?
@@ -39,19 +42,17 @@ final class PlaybackController: ObservableObject {
     init(
         coverRetryDelay: Duration = .seconds(30),
         settleDelay: Duration = .milliseconds(500),
+        songGap: Duration = .seconds(5),
         reconnectDelay: Duration = .seconds(1),
         followInterval: Duration = .seconds(3),
         stream: @escaping Stream = { try PlayerAdapter.run($0) },
         download: @escaping @Sendable (URL) async -> Data? = { await SpotifyArtwork.download($0) },
-        resolve: @escaping (PlayerSource) -> pid_t? = { source in
-            source.bundleID.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first?.processIdentifier }
-        },
-        perform: @escaping Perform = { action, source, pid, previous, position, ask in
-            try await PlayerConnection.shared.perform(action, source: source, pid: pid, track: (previous, position), ask: ask)
-        }
+        resolve: @escaping (PlayerSource) -> pid_t? = PlayerConnection.process,
+        perform: @escaping Perform = PlayerConnection.run
     ) {
         self.coverRetryDelay = coverRetryDelay
         self.settleDelay = settleDelay
+        self.songGap = songGap
         self.reconnectDelay = reconnectDelay
         self.followInterval = followInterval
         self.stream = stream
@@ -149,6 +150,8 @@ final class PlaybackController: ObservableObject {
         }
         commandError = nil
         cancelCover()
+        ending.cancel()
+        borrowedCover.cancel()
         pid = nil
         track = nil
         onClear?()
@@ -269,10 +272,8 @@ final class PlaybackController: ObservableObject {
 extension PlaybackController {
     /// Browsers can report a pause and a resume about 100 ms apart when a clip repeats. Announce only what lasts.
     private func announceWhenSettled() {
-        settling?.cancel()
-        settling = Task { [weak self, settleDelay] in
-            do { try await Task.sleep(for: settleDelay) } catch { return }
-            guard let self, !Task.isCancelled else { return }
+        settling.start(settleDelay) { [weak self] in
+            guard let self else { return }
             let previous = announced
             // Forget a new track that arrives paused, so its first play still counts as a track change.
             announced = track.flatMap { item in
@@ -300,7 +301,7 @@ extension PlaybackController {
                 let started = ContinuousClock.now
                 do {
                     for try await data in try stream(PlayerAdapter.updates) {
-                        let next = try await Self.decodeUpdate(data, source: source, customID: filter)
+                        let next = try await SystemPlayer.decodeUpdate(data, source: source, customID: filter)
                         guard !Task.isCancelled else { return }
                         self?.receiveUpdate(next)
                     }
@@ -331,8 +332,16 @@ extension PlaybackController {
 
     private func show(_ next: PlayingTrack?) {
         // An app can register a player before it plays anything. Without a title, wait until it does.
-        if let next, let client = next.client, next.playing || !next.untitled || client == track?.client {
+        if var next, let client = next.client, next.playing || !next.untitled || client == track?.client {
+            ending.cancel()
             let previous = track
+            if next.artwork != nil {
+                borrowedCover.cancel()
+            } else if let previous, previous.artwork != nil, previous.id != next.id {
+                // The cover often arrives half a second after the song. Keep the last one instead of flashing a placeholder.
+                next.artwork = previous.artwork
+                borrowedCover.start(.milliseconds(1500)) { [weak self] in self?.track?.artwork = nil }
+            }
             if next.change(from: previous) != nil {
                 systemCommand?.cancel()
                 sending = false
@@ -340,10 +349,17 @@ extension PlaybackController {
             }
             pid = client.pid
             update(next, previous: previous, retryArtwork: false)
+        } else if let client = track?.client, SystemPlayer.exists(client) {
+            // Browsers leave Now Playing for up to a few seconds between songs. Keep the last one until the next arrives.
+            if !ending.running { ending.start(songGap) { [weak self] in self?.showNothing() } }
         } else {
-            if track != nil { clear() }
-            message = source == .automatic ? "Nothing is playing." : "Waiting for this app to become the active player."
+            showNothing()
         }
+    }
+
+    private func showNothing() {
+        if track != nil { clear() }
+        message = source == .automatic ? "Nothing is playing." : "Waiting for this app to become the active player."
     }
 
     /// Reads the chosen app directly while macOS treats another app as the active player.
@@ -357,9 +373,7 @@ extension PlaybackController {
                     let next = running ? try await SystemPlayer.readApp(id, current: self?.track, stream: stream) : nil
                     guard !Task.isCancelled else { return }
                     self?.show(next)
-                } catch {
-                    // Keep the last reading. The next one may succeed.
-                }
+                } catch {} // Keep the last reading. The next one may succeed.
                 do { try await Task.sleep(for: followInterval) } catch { return }
             }
         }
@@ -368,10 +382,6 @@ extension PlaybackController {
     private func stopFollowing() {
         following?.cancel()
         following = nil
-    }
-
-    private nonisolated static func decodeUpdate(_ data: Data, source: PlayerSource, customID: String?) async throws -> PlayingTrack? {
-        try SystemPlayer.decode(data, event: true, source: source, customID: customID)
     }
 
     private func sendSystem(_ action: OMPlayerAction, expected: PlayingTrack, position: Double = 0) {

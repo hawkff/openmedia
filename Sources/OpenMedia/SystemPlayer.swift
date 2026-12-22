@@ -61,6 +61,11 @@ enum SystemPlayer {
         return try track(item, appName: appName) { source.accepts($0, customID: customID) }
     }
 
+    /// Decodes away from the main actor, because covers can be large.
+    static func decodeUpdate(_ data: Data, source: PlayerSource, customID: String?) async throws -> PlayingTrack? {
+        try decode(data, event: true, source: source, customID: customID)
+    }
+
     /// Reads one app's players. macOS sends commands only to the active player, so this track offers none.
     static func decodeApp(_ data: Data, appName: (SystemClient) -> String? = appName) throws -> PlayingTrack? {
         guard data.count <= PlayerAdapter.limit else { throw Failure.invalidResponse }
@@ -148,10 +153,12 @@ extension SystemPlayer {
         return (parent ?? NSRunningApplication(processIdentifier: client.pid))?.localizedName
     }
 
+    /// EPERM means the process exists under another user.
+    static func exists(_ client: SystemClient) -> Bool { kill(client.pid, 0) == 0 || errno == EPERM }
+
     /// A player without a bundle identifier may not be a registered app, so only its process can be checked.
     private static func isRunning(_ client: SystemClient) -> Bool {
-        // EPERM means the process exists under another user.
-        guard let bundle = client.bundle else { return kill(client.pid, 0) == 0 || errno == EPERM }
+        guard let bundle = client.bundle else { return exists(client) }
         return NSRunningApplication(processIdentifier: client.pid)?.bundleIdentifier == bundle
     }
 }

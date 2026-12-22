@@ -44,11 +44,16 @@ final class PlaybackController: ObservableObject {
     private var task: Task<Void, Never>?
     private let perform: Perform
     private let resolve: (PlayerSource) -> pid_t?
-    var onChange: ((PlaybackChange) -> Void)?
+    private let settleDelay: Duration
+    private var settling: Task<Void, Never>?
+    private var announced: PlayingTrack?
+    var onChange: (() -> Void)?
+    var onReveal: ((PlaybackChange) -> Void)?
     var onClear: (() -> Void)?
 
     init(
         coverRetryDelay: Duration = .seconds(30),
+        settleDelay: Duration = .milliseconds(500),
         download: @escaping @Sendable (URL) async -> Data? = { await SpotifyArtwork.download($0) },
         resolve: @escaping (PlayerSource) -> pid_t? = { source in
             source.bundleID.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first?.processIdentifier }
@@ -58,6 +63,7 @@ final class PlaybackController: ObservableObject {
         }
     ) {
         self.coverRetryDelay = coverRetryDelay
+        self.settleDelay = settleDelay
         self.download = download
         self.resolve = resolve
         self.perform = perform
@@ -152,6 +158,7 @@ final class PlaybackController: ObservableObject {
         pid = nil
         track = nil
         onClear?()
+        announceWhenSettled()
     }
 
     private func performCommand(_ action: OMPlayerAction, pid: pid_t, position: Double) async throws {
@@ -241,8 +248,9 @@ final class PlaybackController: ObservableObject {
         track = next
         updateCover()
         message = next.playing ? "Playing" : "Paused"
-        if let change = next.change(from: previous) {
-            onChange?(change)
+        if next.change(from: previous) != nil {
+            onChange?()
+            announceWhenSettled()
         }
     }
 
@@ -264,6 +272,21 @@ final class PlaybackController: ObservableObject {
 }
 
 extension PlaybackController {
+    /// Browsers can report a pause and a resume about 100 ms apart when a clip repeats. Announce only what lasts.
+    private func announceWhenSettled() {
+        settling?.cancel()
+        settling = Task { [weak self, settleDelay] in
+            do { try await Task.sleep(for: settleDelay) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            let previous = announced
+            // Forget a new track that arrives paused, so its first play still counts as a track change.
+            announced = track.flatMap { item in
+                item.playing || previous.map(item.showsSameTrack) == true ? item : nil
+            }
+            if let change = track?.announcement(after: previous) { onReveal?(change) }
+        }
+    }
+
     var activeBundleID: String? { track?.client?.parent ?? track?.client?.bundle ?? source.bundleID }
 
     private func observeSystem() {

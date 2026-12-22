@@ -28,13 +28,16 @@ final class NotchHover {
     private var dock = false
     private var expand = false
     private var revealedOn: NSScreen?
+    private var lastPointer: CGPoint?
     private var pending: (screen: NSScreen, since: ContinuousClock.Instant)?
     private var style = PlayerStyle()
     private var motion = HUDMotion.system
     private var action: (() -> Void)?
     private var openPlayer: (() -> Void)?
 
-    func shouldReveal(over screen: NSScreen?, blocked: Bool, now: ContinuousClock.Instant = .now) -> Bool {
+    func shouldReveal(over screen: NSScreen?, blocked: Bool, moved: Bool = true, now: ContinuousClock.Instant = .now) -> Bool {
+        // The hit area can appear around a resting pointer. That is not a hover until the pointer leaves and returns.
+        if !moved, pending == nil, let screen { revealedOn = screen }
         guard let screen, screen != revealedOn, !blocked else {
             pending = nil
             if screen == nil { revealedOn = nil }
@@ -93,7 +96,9 @@ final class NotchHover {
             return housing.rect.insetBy(dx: 0, dy: -2).contains(pointer)
         }
         let blocked = screen.map { hud.coversHousing(on: $0) || hud.hidden(.hover, on: $0) } ?? false
-        if shouldReveal(over: expand ? screen : nil, blocked: blocked), let screen {
+        let moved = lastPointer.map { $0 != pointer } ?? false
+        lastPointer = pointer
+        if shouldReveal(over: expand ? screen : nil, blocked: blocked, moved: moved), let screen {
             hud.showMedia(player, origin: .hover, on: screen, expanded: true)
         }
     }
@@ -172,6 +177,7 @@ final class NotchHover {
         task?.cancel()
         task = nil
         revealedOn = nil
+        lastPointer = nil
         pending = nil
         coverPress = nil
         hideStrip()

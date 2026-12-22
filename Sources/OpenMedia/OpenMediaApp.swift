@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
     // Focus lookup can stall. Keep track details private without silencing level keys.
     private(set) var focusHidden: Set<PopupGroup> = [.media]
     private var focusUpdated = false
+    private var reopened: ContinuousClock.Instant?
     let settings: AppSettings
     let nativeHUD: NativeHUDController
     private let audioBackend: any AudioBackend
@@ -133,18 +134,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
     }
 
     private func connectPlayback() {
-        playback.onChange = { [weak self] change in
+        playback.onChange = { [weak self] in
             guard let self else { return }
             updateNotch()
+            hud.refreshMediaWidth(playback)
+        }
+        playback.onReveal = { [weak self] change in
+            guard let self else { return }
             if notch.holdsCover(for: playback) { return }
             // A player without a bundle identifier can only be matched by its process.
             let app = NSWorkspace.shared.frontmostApplication
             let front = playback.activeBundleID.map { $0 == app?.bundleIdentifier }
                 ?? playback.pid.map { $0 == app?.processIdentifier } ?? false
-            guard !focusHidden.contains(.media), settings.shouldReveal(change, playerInFront: front) else {
-                hud.refreshMediaWidth(playback)
-                return
-            }
+            guard !focusHidden.contains(.media), settings.shouldReveal(change, playerInFront: front) else { return }
             hud.showMedia(playback, origin: .banner)
         }
         playback.onClear = { [weak self] in
@@ -203,8 +205,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
     }
 
     func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+        reopened = .now
+        showSettingsAfterReopen()
+        return false
+    }
+
+    func applicationDidBecomeActive(_: Notification) {
+        showSettingsAfterReopen()
+    }
+
+    /// macOS also reopens the app in the background to deliver a Focus filter. Only opening it by hand brings it to the front.
+    private func showSettingsAfterReopen() {
+        guard NSApplication.shared.isActive, let reopened, .now - reopened < .seconds(1) else { return }
+        self.reopened = nil
         showSettings()
-        return true
     }
 
     func applicationWillTerminate(_: Notification) {
@@ -303,7 +317,9 @@ extension AppDelegate {
         controller.observeSystemChanges = observe && settings.volumeHUDEnabled && settings.volumeSource == .system
         brightness.setSystemObservation(
             observe && settings.brightnessHUDEnabled && settings.brightnessSource == .system,
+            // An unsupported macOS version can never return a reading, so don't poll for one.
             direct: !isStartupProbe && settings.brightnessSource == .direct
+                && NativeBrightnessBackend.supportsOSVersion(ProcessInfo.processInfo.operatingSystemVersion)
         )
     }
 }

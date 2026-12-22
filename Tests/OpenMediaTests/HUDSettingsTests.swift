@@ -22,6 +22,19 @@ struct HUDSettingsTests {
         #expect(!hover.shouldReveal(over: screen, blocked: false, now: now + .seconds(1)))
     }
 
+    @Test func restingPointerOpensThePlayerOnlyAfterLeavingAndReturning() throws {
+        let hover = NotchHover()
+        let screen = try #require(NSScreen.main)
+        let now = ContinuousClock.now
+        for second in 0 ... 2 {
+            #expect(!hover.shouldReveal(over: screen, blocked: false, moved: false, now: now + .seconds(second)))
+        }
+        #expect(!hover.shouldReveal(over: screen, blocked: false, moved: true, now: now + .seconds(3)))
+        #expect(!hover.shouldReveal(over: nil, blocked: false, moved: true, now: now + .seconds(4)))
+        #expect(!hover.shouldReveal(over: screen, blocked: false, moved: true, now: now + .seconds(5)))
+        #expect(hover.shouldReveal(over: screen, blocked: false, moved: false, now: now + .seconds(6)))
+    }
+
     @Test func notchUsesOnlyTheGapBetweenMenuBarAreas() throws {
         let left = CGRect(x: -1600, y: 920, width: 720, height: 32)
         let right = CGRect(x: -720, y: 920, width: 720, height: 32)

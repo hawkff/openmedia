@@ -92,6 +92,17 @@ struct PlayingTrack: Equatable, Sendable {
         return self != previous
     }
 
+    func showsSameTrack(as other: PlayingTrack) -> Bool {
+        client == other.client && title == other.title && artist == other.artist && album == other.album
+    }
+
+    /// What a banner should say. Unlike `change`, this ignores a new item ID for the same track and tracks that arrive paused.
+    func announcement(after previous: PlayingTrack?) -> PlaybackChange? {
+        guard let previous, showsSameTrack(as: previous) else { return playing ? .track : nil }
+        guard playing != previous.playing else { return nil }
+        return playing ? .play : .pause
+    }
+
     func change(from previous: PlayingTrack?) -> PlaybackChange? {
         guard let previous, id == previous.id, title == previous.title, artist == previous.artist,
               album == previous.album else { return .track }

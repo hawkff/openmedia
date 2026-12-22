@@ -6,14 +6,17 @@ import Testing
 private actor FakePlayer {
     var actions = [OMPlayerAction]()
     var permissions = [Bool]()
-    private var current = PlayingTrack.preview
+    private var current: PlayingTrack? = .preview
+
+    func set(_ track: PlayingTrack?) { current = track }
 
     func nextTrack() {
         current = PlayingTrack(id: "next", title: "Next", artist: "", album: "", playing: true)
     }
 
     func pause() {
-        current = PlayingTrack(id: current.id, title: current.title, artist: current.artist, album: current.album, playing: false)
+        guard let track = current else { return }
+        current = PlayingTrack(id: track.id, title: track.title, artist: track.artist, album: track.album, playing: false)
     }
 
     func perform(_ action: OMPlayerAction, ask: Bool) -> PlayingTrack? {
@@ -40,6 +43,41 @@ struct PlaybackTests {
         let paused = PlayingTrack(id: item.id, title: item.title, artist: item.artist, album: item.album, playing: false)
         #expect(paused.change(from: item) == .pause)
         #expect(item.change(from: paused) == .play)
+    }
+
+    @Test func bannersIgnoreBriefInterruptionsAndReissuedIDs() async throws {
+        let fake = FakePlayer()
+        let player = PlaybackController(settleDelay: .milliseconds(400), resolve: { _ in 12 }, perform: { action, _, _, _, _, ask in
+            await fake.perform(action, ask: ask)
+        })
+        defer { player.select(.off) }
+        var shown = [PlaybackChange]()
+        player.onReveal = { shown.append($0) }
+        func publish(_ track: PlayingTrack?) async throws {
+            await fake.set(track)
+            player.connect()
+            try await wait { !player.sending && player.track?.id == track?.id && player.track?.playing == track?.playing }
+        }
+        func item(_ id: String, _ title: String = "Clip", playing: Bool) -> PlayingTrack {
+            PlayingTrack(id: id, title: title, artist: "", album: "", playing: playing)
+        }
+        await fake.set(item("1", playing: false))
+        player.select(.music)
+        try await wait { player.track != nil }
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(shown.isEmpty)
+        try await publish(item("1", playing: true))
+        try await wait { shown == [.track] }
+        try await publish(item("1", playing: false))
+        try await publish(item("2", playing: true))
+        try await publish(nil)
+        try await publish(item("3", playing: true))
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(shown == [.track])
+        try await publish(item("3", playing: false))
+        try await wait { shown == [.track, .pause] }
+        try await publish(item("4", "Next", playing: true))
+        try await wait { shown == [.track, .pause, .track] }
     }
 
     @Test func timelinePublishesDiscontinuitiesButNotNormalClockTicks() {

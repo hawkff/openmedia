@@ -104,7 +104,7 @@ struct DiagnosticsSection: View {
     }
 
     private var displayStatus: String {
-        guard NativeBrightnessBackend.supportsOSVersion(ProcessInfo.processInfo.operatingSystemVersion) else {
+        guard NativeBrightnessBackend.supportsCurrentOS else {
             return "Unsupported on this macOS version"
         }
         if brightness.errorMessage != nil { return "Unavailable. Check the target in Display." }

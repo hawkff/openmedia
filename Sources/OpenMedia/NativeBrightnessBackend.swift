@@ -57,6 +57,8 @@ final class NativeBrightnessBackend: BrightnessBackend {
         }
     }
 
+    static var supportsCurrentOS: Bool { supportsOSVersion(ProcessInfo.processInfo.operatingSystemVersion) }
+
     static func supportsOSVersion(_ version: OperatingSystemVersion) -> Bool {
         version.majorVersion == 27 && version.minorVersion >= 2
     }
@@ -88,7 +90,7 @@ private final class DisplayServicesAPI: NativeBrightnessAPI {
     private let canChangeBrightness: CanChange
 
     init() throws {
-        guard NativeBrightnessBackend.supportsOSVersion(ProcessInfo.processInfo.operatingSystemVersion) else {
+        guard NativeBrightnessBackend.supportsCurrentOS else {
             throw BrightnessError.unavailable
         }
         let library = try BrightnessLibrary()

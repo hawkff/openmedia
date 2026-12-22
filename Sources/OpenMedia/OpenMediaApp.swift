@@ -305,7 +305,7 @@ extension AppDelegate {
         playback.allowSpotifyArtwork(!isStartupProbe && settings.spotifyArtwork)
         nativeHUD.setEnabled(!isStartupProbe && settings.wantsGuard)
         keys.setEnabled(!isStartupProbe && settings.usesDirectKeys)
-        shortcuts.select(isStartupProbe ? KeyboardKeys() : settings.keyboardKeys)
+        shortcuts.select(isStartupProbe || !NativeBrightnessBackend.supportsCurrentOS ? KeyboardKeys() : settings.keyboardKeys)
         updateNotch()
         updateObservation()
     }
@@ -325,7 +325,7 @@ extension AppDelegate {
             observe && settings.brightnessHUDEnabled && settings.brightnessSource == .system,
             // An unsupported macOS version can never return a reading, so don't poll for one.
             direct: !isStartupProbe && settings.brightnessSource == .direct
-                && NativeBrightnessBackend.supportsOSVersion(ProcessInfo.processInfo.operatingSystemVersion)
+                && NativeBrightnessBackend.supportsCurrentOS
         )
     }
 }

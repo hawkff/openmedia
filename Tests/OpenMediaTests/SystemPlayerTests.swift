@@ -104,7 +104,7 @@ struct SystemPlayerTests {
         player.select(.automatic)
         player.onClear = { cleared += 1 }
         try await wait { runs.count == 3 && player.track != nil }
-        #expect(cleared == 1)
+        #expect(cleared == 1 && player.message == "Playing")
     }
 
     @Test @MainActor func followingShowsTheChosenAppWhileAnotherIsActive() async throws {

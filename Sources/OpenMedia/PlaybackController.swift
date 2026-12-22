@@ -234,6 +234,8 @@ final class PlaybackController: ObservableObject {
         if retryArtwork || previous?.id != next.id {
             artworkRetry = .now + .seconds(30)
         }
+        let status = next.playing ? "Playing" : "Paused"
+        if message != status { message = status }
         guard next.needsUpdate(from: previous) else { return }
         if previous?.id != next.id {
             commandError = nil
@@ -241,7 +243,6 @@ final class PlaybackController: ObservableObject {
         }
         track = next
         updateCover()
-        message = next.playing ? "Playing" : "Paused"
         if next.change(from: previous) != nil {
             onChange?()
             announceWhenSettled()
@@ -348,6 +349,7 @@ extension PlaybackController {
     /// Reads the chosen app directly while macOS treats another app as the active player.
     private func follow(_ id: String) {
         guard following == nil else { return }
+        if track != nil { track?.commands = [] }
         following = Task { [weak self, stream, followInterval] in
             while !Task.isCancelled {
                 do {

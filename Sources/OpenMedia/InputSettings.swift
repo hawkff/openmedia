@@ -8,7 +8,7 @@ struct InputSettings: View {
     @ObservedObject var external: ExternalFeedback
     let shortcuts: KeyboardShortcuts
 
-    private var supported: Bool { NativeBrightnessBackend.supportsOSVersion(ProcessInfo.processInfo.operatingSystemVersion) }
+    private var supported: Bool { NativeBrightnessBackend.supportsCurrentOS }
 
     var body: some View {
         if native.restorationRequired {

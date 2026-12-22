@@ -127,6 +127,21 @@ struct SystemPlayerTests {
         try await wait { player.track == nil }
     }
 
+    @Test @MainActor func anotherAppTakingOverEndsTheChosenSongAtOnce() async throws {
+        func song(_ bundle: String) -> Data {
+            let payload = #"{"processIdentifier":\#(getpid()),"bundleIdentifier":"\#(bundle)","title":"Song","playing":true}"#
+            return Data(#"{"type":"data","diff":false,"payload":\#(payload)}"#.utf8)
+        }
+        let (events, feed) = AsyncThrowingStream<Data, Error>.makeStream()
+        let player = PlaybackController(songGap: .seconds(30), stream: { _ in events })
+        defer { player.select(.off) }
+        player.select(.custom, customBundleID: "test.chosen")
+        feed.yield(song("test.chosen"))
+        try await wait { player.track != nil }
+        feed.yield(song("test.other"))
+        try await wait { player.track == nil }
+    }
+
     @Test @MainActor func aStoppedHelperReconnectsAndKeepsTheTrack() async throws {
         let runs = Runs()
         let event = Data(#"{"type":"data","diff":false,"payload":\#(metadata)}"#.utf8)

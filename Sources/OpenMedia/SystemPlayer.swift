@@ -62,8 +62,8 @@ enum SystemPlayer {
     }
 
     /// Decodes away from the main actor, because covers can be large.
-    static func decodeUpdate(_ data: Data, source: PlayerSource, customID: String?) async throws -> PlayingTrack? {
-        try decode(data, event: true, source: source, customID: customID)
+    static func decodeUpdate(_ data: Data) async throws -> PlayingTrack? {
+        try decode(data, event: true, source: .automatic, customID: nil)
     }
 
     /// Reads one app's players. macOS sends commands only to the active player, so this track offers none.

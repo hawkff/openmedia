@@ -292,8 +292,6 @@ extension PlaybackController {
             message = "Choose an app that publishes to Now Playing."
             return
         }
-        let source = source
-        let filter = customID
         message = "Waiting for macOS Now Playing."
         task = Task { [weak self, stream, reconnectDelay] in
             var failures = 0
@@ -301,7 +299,7 @@ extension PlaybackController {
                 let started = ContinuousClock.now
                 do {
                     for try await data in try stream(PlayerAdapter.updates) {
-                        let next = try await SystemPlayer.decodeUpdate(data, source: source, customID: filter)
+                        let next = try await SystemPlayer.decodeUpdate(data)
                         guard !Task.isCancelled else { return }
                         self?.receiveUpdate(next)
                     }
@@ -321,13 +319,12 @@ extension PlaybackController {
         message = "macOS Now Playing stopped. Reconnecting…"
     }
 
-    private func receiveUpdate(_ next: PlayingTrack?) {
-        if next == nil, followsApp, let id = source == .custom ? customID : PlayerSource.youtubeMusicID {
-            follow(id)
-        } else {
-            stopFollowing()
-            show(next)
-        }
+    private func receiveUpdate(_ active: PlayingTrack?) {
+        let next = active.flatMap { $0.client.map { source.accepts($0, customID: customID) } == true ? $0 : nil }
+        if next == nil, followsApp, let id = source == .custom ? customID : PlayerSource.youtubeMusicID { return follow(id) }
+        stopFollowing()
+        // Another app took over, so there is no gap to wait for.
+        if next == nil, active != nil { showNothing() } else { show(next) }
     }
 
     private func show(_ next: PlayingTrack?) {
@@ -340,7 +337,7 @@ extension PlaybackController {
             } else if let previous, previous.artwork != nil, previous.id != next.id {
                 // The cover often arrives half a second after the song. Keep the last one instead of flashing a placeholder.
                 next.artwork = previous.artwork
-                borrowedCover.start(.milliseconds(1500)) { [weak self] in self?.track?.artwork = nil }
+                if !borrowedCover.running { borrowedCover.start(.milliseconds(1500)) { [weak self] in self?.track?.artwork = nil } }
             }
             if next.change(from: previous) != nil {
                 systemCommand?.cancel()

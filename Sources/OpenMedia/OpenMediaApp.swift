@@ -130,6 +130,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
             if key.group == .display { return settings.brightnessSource == .direct ? brightness.directAction() : nil }
             if key.group == .keyboard {
                 guard settings.controlBrightnessKeys, NativeBrightnessBackend.supportsCurrentOS else { return nil }
+                guard keyboard.error == nil else {
+                    // Leave this press to macOS and check whether the next one can work.
+                    DispatchQueue.main.async { [weak self] in self?.keyboard.refresh() }
+                    return nil
+                }
                 return { [weak self] step in self?.press(HotKey(key: key, shortcut: KeyShortcut(0, [], ""), exclusive: true, hardware: true), step) }
             }
             guard settings.volumeSource == .direct, let action = controller.directAction(for: key) else { return nil }
@@ -189,8 +194,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
         case .sound: controller.directAction(for: hotKey.key)?(step)
         case .display: brightness.directAction()?(step)
         case .keyboard:
+            let before = keyboard.error
             keyboard.step(step)
-            if !repeating, let error = keyboard.error { AppDiagnostic.record("Keyboard brightness: \(error)") }
+            if let error = keyboard.error, error != before { AppDiagnostic.record("Keyboard brightness: \(error)") }
         }
     }
 

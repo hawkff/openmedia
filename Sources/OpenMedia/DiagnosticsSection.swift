@@ -12,6 +12,8 @@ enum AppDiagnostic {
     /// Keep a bounded copy of app status so opening the report never waits on the system log store.
     static func record(_ message: String) {
         log.notice("\(message, privacy: .public)")
+        // Holding a key repeats the same message.
+        if events.last?.message == message { events.removeLast() }
         events.append((.now, message))
         if events.count > 100 { events.removeFirst() }
     }

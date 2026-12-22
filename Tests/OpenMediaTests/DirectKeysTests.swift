@@ -74,6 +74,9 @@ struct DirectKeysTests {
             #expect(handle(0x0003_0A01, .control) == wanted)
             #expect(handle(0x0003_0B00, .control) == wanted)
             #expect(handle(0x0002_0A00, .control) == wanted)
+            // Letting go of Control during the hold pauses it. A dedicated key is never taken.
+            #expect(handle(0x0002_0A01, []) == wanted)
+            #expect(!handle(0x0015_0A00, []) && !handle(0x0016_0A00, []))
             #expect(!handle(0x0000_0A00, .control) && !handle(0x0002_0A00, [.control, .command]))
             #expect(pressed == (wanted ? [.backlightDown, .backlightDown, .backlightUp] : []))
         }

@@ -25,7 +25,12 @@ enum LevelKey: Int {
 @MainActor
 struct LevelKeyFilter {
     typealias Action = @MainActor (Double) -> Void
-    private var held: [LevelKey: Action] = [:]
+    private struct Press {
+        let target: LevelKey
+        let action: Action
+    }
+
+    private var held: [LevelKey: Press] = [:]
 
     mutating func handle(
         _ event: CGEvent, resolve: (LevelKey) -> Action?, enqueue: (@escaping Action, Double) -> Void
@@ -46,13 +51,16 @@ struct LevelKeyFilter {
         let repeating = data & 1 != 0
         let flags = modifiers.intersection([.command, .control, .option, .shift])
         let fine = flags == [.option, .shift]
-        let target = flags.isEmpty || fine ? key : flags == .control ? key.withControl : nil
+        // Dedicated keyboard brightness keys stay with macOS.
+        let plain = (flags.isEmpty || fine) && key.group != .keyboard
+        let target = plain ? key : flags == .control ? key.withControl : nil
         if !repeating {
-            held[key] = target.flatMap(resolve)
+            held[key] = target.flatMap { target in resolve(target).map { Press(target: target, action: $0) } }
         }
-        guard let action = held[key] else { return false }
-        if !repeating || key != .mute, target != nil {
-            enqueue(action, key.step(fine: fine))
+        guard let press = held[key] else { return false }
+        // Changing Control during a hold must not keep adjusting the first target.
+        if !repeating || key != .mute, press.target == target {
+            enqueue(press.action, key.step(fine: fine))
         }
         return true
     }

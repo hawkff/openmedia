@@ -38,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
         inputWarning: { [weak self] in
             guard let self else { return nil }
             if nativeHUD.restorationRequired { return "Review Indicator Recovery…" }
-            if settings.usesDirectKeys, let attention = keys.state.attention { return attention }
+            if settings.needsKeyAccess, let attention = keys.state.attention { return attention }
             return nil
         },
         settings: { [weak self] page in self?.showSettings(page) },
@@ -128,7 +128,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
         keys.resolve = { [weak self] key in
             guard let self else { return nil }
             if key.group == .display { return settings.brightnessSource == .direct ? brightness.directAction() : nil }
-            if key.group == .keyboard { return nil }
+            if key.group == .keyboard {
+                guard settings.controlBrightnessKeys, NativeBrightnessBackend.supportsCurrentOS else { return nil }
+                guard keyboard.error == nil else {
+                    // Leave this press to macOS and check whether the next one can work.
+                    DispatchQueue.main.async { [weak self] in self?.keyboard.refresh() }
+                    return nil
+                }
+                return { [weak self] step in self?.press(HotKey(key: key, shortcut: KeyShortcut(0, [], ""), exclusive: true, hardware: true), step) }
+            }
             guard settings.volumeSource == .direct, let action = controller.directAction(for: key) else { return nil }
             return { [weak self] step in
                 if self?.settings.volumeSource == .direct { action(step) }
@@ -165,7 +173,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
                 self?.displayReady = ready
                 self?.updateHotKeys()
             }
-        hotKeys.press = { [weak self] in self?.press($0, repeating: $1) }
+        hotKeys.press = { [weak self] hotKey, repeating in
+            self?.press(hotKey, hotKey.key.step(fine: hotKey.fine), repeating: repeating)
+        }
         keyboard.present = { [weak self] value, preview in
             guard let self, preview || (settings.keyboardEnabled && !focusHidden.contains(.keyboard)) else { return }
             hud.showKeyboard(value, isPreview: preview)
@@ -178,15 +188,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, PopupIntentHandling {
         }
     }
 
-    private func press(_ hotKey: HotKey, repeating: Bool) {
-        let step = hotKey.key.step(fine: hotKey.fine)
+    private func press(_ hotKey: HotKey, _ step: Double, repeating: Bool = false) {
         if !repeating { AppDiagnostic.record("Pressed \(hotKey.hardware ? "Mac key" : "shortcut"): \(hotKey.key.group.name), \(hotKey.key.title)") }
         switch hotKey.key.group {
         case .sound: controller.directAction(for: hotKey.key)?(step)
         case .display: brightness.directAction()?(step)
         case .keyboard:
+            let before = keyboard.error
             keyboard.step(step)
-            if !repeating, let error = keyboard.error { AppDiagnostic.record("Keyboard light: \(error)") }
+            if let error = keyboard.error, error != before { AppDiagnostic.record("Keyboard brightness: \(error)") }
         }
     }
 
@@ -325,7 +335,7 @@ extension AppDelegate {
         )
         playback.allowSpotifyArtwork(!isStartupProbe && settings.spotifyArtwork)
         nativeHUD.setEnabled(!isStartupProbe && settings.wantsGuard)
-        keys.setEnabled(!isStartupProbe && settings.usesDirectKeys)
+        keys.setEnabled(!isStartupProbe && settings.needsKeyAccess)
         updateHotKeys()
         updateNotch()
         updateObservation()

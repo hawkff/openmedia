@@ -17,7 +17,7 @@ enum LevelGroup: String, CaseIterable {
         switch self {
         case .sound: "volume"
         case .display: "brightness"
-        case .keyboard: "keyboard light"
+        case .keyboard: "keyboard brightness"
         }
     }
 }

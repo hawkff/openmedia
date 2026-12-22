@@ -7,7 +7,7 @@ enum SettingsPage: String, CaseIterable {
     case input = "Keys"
     case audio = "Sound"
     case display = "Display"
-    case keyboard = "Keyboard light"
+    case keyboard = "Keyboard brightness"
     case player = "Now Playing"
     case alerts = "Alerts"
     case general = "General"
@@ -74,7 +74,7 @@ struct SettingsView: View {
                     .keyboardShortcut("q", modifiers: .command).padding(16)
             }
             .padding(.top, 12)
-            .frame(width: 174)
+            .frame(width: 200)
             .background(Color(nsColor: .controlBackgroundColor))
             Divider()
             let page = navigation.page
@@ -88,7 +88,7 @@ struct SettingsView: View {
                         InputSettings(settings: settings, keys: keys, native: nativeHUD, external: external)
                     case .audio: audioSettings
                     case .display: display
-                    case .keyboard: keyboardLight
+                    case .keyboard: keyboardBrightness
                     case .player: PlayerSettings(settings: settings, playback: playback, showMedia: showMedia)
                     case .alerts: AlertSettings(settings: settings, alerts: alerts)
                     case .general: general
@@ -169,7 +169,7 @@ struct SettingsView: View {
         Section("Level indicators") {
             Toggle("Show volume", isOn: $settings.volumeHUDEnabled)
             Toggle("Show brightness", isOn: $settings.brightnessHUDEnabled)
-            Toggle("Show keyboard light", isOn: $settings.keyboardEnabled)
+            Toggle("Show keyboard brightness", isOn: $settings.keyboardEnabled)
             if settings.volumeSource == .system || settings.brightnessSource == .system {
                 Button("Choose how hardware keys work…") { navigation.page = .input }
                 Text("By default, macOS shows its own indicator for hardware keys. The controls in OpenMedia use the style above.")
@@ -198,9 +198,12 @@ struct SettingsView: View {
         if NativeBrightnessBackend.supportsCurrentOS { LevelShortcutsSection(group: .display, settings: settings, hotKeys: hotKeys) }
     }
 
-    @ViewBuilder private var keyboardLight: some View {
+    @ViewBuilder private var keyboardBrightness: some View {
         Section { KeyboardSection(keyboard: keyboard) }
-        if NativeBrightnessBackend.supportsCurrentOS { LevelShortcutsSection(group: .keyboard, settings: settings, hotKeys: hotKeys) }
+        if NativeBrightnessBackend.supportsCurrentOS {
+            Section("Screen brightness keys") { ControlKeysToggle(settings: settings, keys: keys) }
+            LevelShortcutsSection(group: .keyboard, settings: settings, hotKeys: hotKeys)
+        }
     }
 
     @ViewBuilder private var general: some View {

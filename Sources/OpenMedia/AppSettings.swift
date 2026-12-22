@@ -28,6 +28,9 @@ final class AppSettings: ObservableObject {
         volumeSource == .direct || brightnessSource == .direct
     }
 
+    /// Whether anything needs the media key tap, and so the macOS permission.
+    var needsKeyAccess: Bool { usesDirectKeys || controlBrightnessKeys }
+
     var wantsGuard: Bool {
         replaceSystemHUD && !usesDirectKeys && (volumeHUDEnabled || brightnessHUDEnabled)
     }
@@ -56,6 +59,10 @@ final class AppSettings: ObservableObject {
         case .display: brightnessHUDEnabled
         case .keyboard: keyboardEnabled
         }
+    }
+
+    @Published var controlBrightnessKeys: Bool {
+        didSet { defaults.set(controlBrightnessKeys, forKey: "controlBrightnessKeys"); didChange?() }
     }
 
     @Published var replaceSystemHUD: Bool {
@@ -217,6 +224,7 @@ final class AppSettings: ObservableObject {
         revealAtNotch = defaults.bool(forKey: "revealAtNotch")
         fitMediaWidth = defaults.bool(forKey: "fitMediaWidth")
         keyboardEnabled = defaults.bool(forKey: "keyboardEnabled")
+        controlBrightnessKeys = defaults.bool(forKey: "controlBrightnessKeys")
         shortcuts = Dictionary(uniqueKeysWithValues: LevelGroup.allCases.map { group in
             let saved = defaults.data(forKey: group.rawValue + "Keys").flatMap { try? JSONDecoder().decode(LevelShortcuts.self, from: $0) }
             return (group, saved ?? .standard(group))

@@ -12,6 +12,8 @@ enum AppDiagnostic {
     /// Keep a bounded copy of app status so opening the report never waits on the system log store.
     static func record(_ message: String) {
         log.notice("\(message, privacy: .public)")
+        // Holding a key repeats the same message.
+        if events.last?.message == message { events.removeLast() }
         events.append((.now, message))
         if events.count > 100 { events.removeFirst() }
     }
@@ -66,6 +68,7 @@ struct DiagnosticsSection: View {
         OpenMedia key handling: \(keys.state.rawValue)
         Volume keys: \(settings.volumeSource.title)
         Brightness keys: \(settings.brightnessSource.title)
+        Control with brightness keys: \(settings.controlBrightnessKeys ? "On" : "Off")
         Own shortcuts: \(ownShortcuts)
         Hide macOS indicators: \(suppression)
 
@@ -79,7 +82,7 @@ struct DiagnosticsSection: View {
         Controls
         Audio: \(audioStatus)
         Display brightness: \(displayStatus)
-        Keyboard backlight: \(keyboardStatus)
+        Keyboard brightness: \(keyboardStatus)
         Player: \(playerStatus)
 
         Recent status (last 30 minutes, up to 100 entries)
@@ -118,7 +121,7 @@ struct DiagnosticsSection: View {
 
     private var keyboardStatus: String {
         if keyboard.error != nil { return "Unavailable" }
-        return keyboard.value == nil ? "No reading. Open Keyboard light to check." : "Last reading available"
+        return keyboard.value == nil ? "No reading. Open Keyboard brightness to check." : "Last reading available"
     }
 
     private var playerStatus: String {

@@ -343,7 +343,7 @@ extension NativeHUDController {
         case "ERROR unsupported":
             shutDown("Experimental suppression requires macOS 27.2.x.")
         case "ERROR denied":
-            shutDown("macOS denied access to the shared HUD state. Accessibility access does not grant this permission.")
+            shutDown("macOS denied access to the shared HUD state.")
         case "ERROR unchanged":
             shutDown("macOS did not retain the requested HUD state. Native indicators are not replaced.")
         case "ERROR restore":

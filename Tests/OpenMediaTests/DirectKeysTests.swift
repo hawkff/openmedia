@@ -6,9 +6,19 @@ import Testing
 struct DirectKeysTests {
     @Test func menuLinkNamesMissingAccessAndStaysQuietWhileListening() {
         #expect(DirectKeys.State.active.attention == nil)
-        #expect(DirectKeys.State.permission.attention == "Allow Accessibility Access…")
+        #expect(DirectKeys.State.permission.attention == "Allow Key Handling…")
         #expect(DirectKeys.State.unavailable.attention == "Check Key Handling…")
         #expect(DirectKeys.State.off.attention == "Check Key Handling…")
+    }
+
+    @Test func permissionPageFollowsTheMacOSVersion() {
+        func access(_ major: Int, _ minor: Int) -> KeyAccess {
+            KeyAccess(OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: 1))
+        }
+        #expect(access(26, 7).page == "Accessibility" && !access(26, 7).addedByHand)
+        #expect(access(27, 2).page == "Device Control and Data Access" && !access(27, 2).addedByHand)
+        #expect(access(27, 3).page == "System & App Protection Override" && access(27, 3).addedByHand)
+        #expect(access(28, 0).addedByHand)
     }
 
     @Test func onlySupportedMediaButtonsAndMatchingReleasesAreConsumed() {

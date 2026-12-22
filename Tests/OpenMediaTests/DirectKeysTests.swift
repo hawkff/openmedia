@@ -21,6 +21,18 @@ struct DirectKeysTests {
         #expect(access(28, 0).addedByHand)
     }
 
+    @Test func remembersThatThePermissionWorkedBefore() throws {
+        let suite = "dev.openmedia.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(!DirectKeys(defaults: defaults).wasAllowed)
+        let keys = DirectKeys(defaults: defaults)
+        keys.setEnabled(true)
+        let worked = keys.state == .active
+        keys.stop()
+        #expect(DirectKeys(defaults: defaults).wasAllowed == worked)
+    }
+
     @Test func onlySupportedMediaButtonsAndMatchingReleasesAreConsumed() {
         var filter = LevelKeyFilter()
         var steps = [Double]()

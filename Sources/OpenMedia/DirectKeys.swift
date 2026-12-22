@@ -87,7 +87,17 @@ final class DirectKeys: ObservableObject {
     @Published private(set) var state = State.off {
         didSet {
             if state != oldValue { AppDiagnostic.record("OpenMedia key handling: \(state.rawValue)") }
+            if state == .active, !wasAllowed { defaults.set(true, forKey: Self.allowedKey) }
         }
+    }
+
+    private static let allowedKey = "keyHandlingAllowed"
+    private let defaults: UserDefaults
+    /// macOS drops the permission after an update, and the old entry has to go before a new one works.
+    var wasAllowed: Bool { defaults.bool(forKey: Self.allowedKey) }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
     }
 
     var resolve: (LevelKey) -> LevelKeyFilter.Action? = { _ in nil }

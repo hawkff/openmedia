@@ -179,8 +179,10 @@ struct RenderingTests {
     @Test func permissionGuideListsEveryStep() async throws {
         let manual = KeyAccess(OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
         for dark in [false, true] {
-            let form = Form { Section("OpenMedia key handling") { KeyAccessGuide(access: manual) {} } }.formStyle(.grouped)
-            try await capture(form, dark: dark, size: NSSize(width: 553, height: 520), name: "key-access")
+            for renewing in [false, true] {
+                let form = Form { Section("Status") { KeyAccessGuide(access: manual, renewing: renewing) {} } }.formStyle(.grouped)
+                try await capture(form, dark: dark, size: NSSize(width: 553, height: 560), name: renewing ? "key-access-again" : "key-access")
+            }
         }
     }
 

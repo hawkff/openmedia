@@ -4,7 +4,7 @@ import SwiftUI
 
 enum SettingsPage: String, CaseIterable {
     case appearance = "Pop-ups"
-    case input = "Keys"
+    case input = "Key handling"
     case audio = "Sound"
     case display = "Display"
     case keyboard = "Keyboard brightness"

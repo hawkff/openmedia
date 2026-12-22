@@ -260,7 +260,7 @@ struct LevelShortcutsSection: View {
 
     var body: some View {
         let enabled = shortcuts.wrappedValue.enabled
-        Section("Keys") {
+        Section("Shortcuts") {
             Toggle(isOn: shortcuts.enabled) {
                 Text("Use my own shortcuts")
                 if hasMacKeys {
@@ -337,7 +337,7 @@ struct ControlKeysToggle: View {
             if on { settings.keyboardEnabled = true }
         }
         if settings.controlBrightnessKeys, keys.state != .active {
-            Text("OpenMedia needs permission to handle these keys. Follow the steps in Keys.").settingsNote()
+            Text("OpenMedia needs permission to handle these keys. Follow the steps in Key handling.").settingsNote()
         }
     }
 }

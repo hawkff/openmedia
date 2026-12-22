@@ -38,11 +38,11 @@ struct InputSettings: View {
             Text("To add your own shortcuts, open Sound, Display or Keyboard brightness.").settingsNote()
         }
         if settings.needsKeyAccess {
-            Section("OpenMedia key handling") {
+            Section("Status") {
                 switch keys.state {
                 case .off: Text("OpenMedia is not handling any keys.")
                 case .permission:
-                    KeyAccessGuide { keys.requestAccess() }
+                    KeyAccessGuide(renewing: keys.wasAllowed) { keys.requestAccess() }
                 case .active:
                     Label("OpenMedia is handling the selected keys", systemImage: "checkmark.circle")
                     if directIndicatorDisabled {

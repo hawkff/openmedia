@@ -96,7 +96,7 @@ struct DiagnosticsSection: View {
     }
 
     private var suppression: String {
-        if native.restorationRequired { return "Recovery required in Keys" }
+        if native.restorationRequired { return "Recovery required in Key handling" }
         guard settings.replaceSystemHUD else { return "Off" }
         if settings.usesDirectKeys { return "Paused by OpenMedia key handling" }
         if !settings.wantsGuard { return "No level indicators enabled" }

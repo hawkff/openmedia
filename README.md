@@ -121,8 +121,10 @@ On first launch, you'll see **Settings**. To get back there, click the
 waveform in the menu bar and choose **Settings**.
 
 - **Keys:** macOS handles the keys by default. For custom volume pop-ups,
-  choose **OpenMedia** for the volume and mute keys and allow Accessibility
-  access. Pick a style in **Pop-ups**.
+  choose **OpenMedia** for the volume and mute keys. Then follow the steps
+  shown there to give OpenMedia permission. On macOS 27.3 and later, you add
+  it to **System & App Protection Override** yourself. Pick a style in
+  **Pop-ups**.
 - **Keyboard brightness:** turn on the shortcuts in **Keys**. The defaults are
   Option-Command-minus and Option-Command-equals. If another app uses them,
   turn on **Take priority over other apps**.

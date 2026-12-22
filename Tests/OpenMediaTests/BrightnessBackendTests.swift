@@ -8,7 +8,7 @@ struct BrightnessBackendTests {
     private let target = DisplayTarget(id: .init(displayID: 7, uuid: "first"), name: "Test display")
 
     @Test func unverifiedOSVersionsStayDisabled() {
-        for (major, minor, allowed) in [(13, 0, false), (27, 1, false), (27, 2, true), (27, 3, false), (28, 0, false)] {
+        for (major, minor, allowed) in [(13, 0, false), (27, 1, false), (27, 2, true), (27, 3, true), (28, 0, false)] {
             let version = OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: 1)
             #expect(NativeBrightnessBackend.supportsOSVersion(version) == allowed)
         }

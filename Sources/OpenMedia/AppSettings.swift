@@ -41,6 +41,10 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(keyboardEnabled, forKey: "keyboardEnabled"); didChange?() }
     }
 
+    @Published var keyboardKeys: KeyboardKeys {
+        didSet { defaults.set(try? JSONEncoder().encode(keyboardKeys), forKey: "keyboardKeys"); didChange?() }
+    }
+
     @Published var replaceSystemHUD: Bool {
         didSet { defaults.set(replaceSystemHUD, forKey: "replaceSystemHUD"); didChange?() }
     }
@@ -86,6 +90,10 @@ final class AppSettings: ObservableObject {
 
     @Published var customPlayerID: String? {
         didSet { defaults.set(customPlayerID, forKey: "customPlayerID"); didChange?() }
+    }
+
+    @Published var followChosenApp: Bool {
+        didSet { defaults.set(followChosenApp, forKey: "followChosenApp"); didChange?() }
     }
 
     var unavailablePlayerPreset: Bool {
@@ -196,6 +204,10 @@ final class AppSettings: ObservableObject {
         revealAtNotch = defaults.bool(forKey: "revealAtNotch")
         fitMediaWidth = defaults.bool(forKey: "fitMediaWidth")
         keyboardEnabled = defaults.bool(forKey: "keyboardEnabled")
+        keyboardKeys = defaults.data(forKey: "keyboardKeys").flatMap {
+            try? JSONDecoder().decode(KeyboardKeys.self, from: $0)
+        } ?? KeyboardKeys()
+        followChosenApp = defaults.bool(forKey: "followChosenApp")
         fullScreenPlayback = defaults.data(forKey: "fullScreenPlayback").flatMap {
             try? JSONDecoder().decode(FullScreenPlayback.self, from: $0)
         } ?? FullScreenPlayback()
@@ -237,6 +249,7 @@ final class AppSettings: ObservableObject {
         glassEnabled = false
         playerSource = .off
         customPlayerID = nil
+        followChosenApp = false
         playerStyle = PlayerStyle()
         fullScreenPlayback = FullScreenPlayback()
         alertDesigns = AlertDesigns()

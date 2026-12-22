@@ -17,12 +17,14 @@ enum PlayerSource: String, CaseIterable {
         }
     }
 
+    static let youtubeMusicID = "com.github.th-ch.youtube-music"
+
     var usesSystemPlayer: Bool { self != .off && bundleID == nil }
 
     func accepts(_ client: SystemClient, customID: String?) -> Bool {
         switch self {
         case .automatic: true
-        case .youtubeMusic: client.matches("com.github.th-ch.youtube-music")
+        case .youtubeMusic: client.matches(Self.youtubeMusicID)
         case .custom: customID.map { !$0.isEmpty && client.matches($0) } ?? false
         default: false
         }
@@ -65,6 +67,8 @@ struct PlayingTrack: Equatable, Sendable {
     var time: TrackTime?
     var client: SystemClient?
     var commands: Set<Int>?
+    /// The player gave no title, so `title` holds the app's name.
+    var untitled = false
 
     static let preview = PlayingTrack(
         id: "preview", title: "Midnight Radio", artist: "Sample artist", album: "Night Drive", playing: true,

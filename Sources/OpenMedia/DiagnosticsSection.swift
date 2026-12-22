@@ -66,6 +66,7 @@ struct DiagnosticsSection: View {
         OpenMedia key handling: \(keys.state.rawValue)
         Volume keys: \(settings.volumeSource.title)
         Brightness keys: \(settings.brightnessSource.title)
+        Keyboard brightness shortcuts: \(settings.keyboardKeys.enabled ? "On" : "Off")
         Hide macOS indicators: \(suppression)
 
         Pop-ups
@@ -103,7 +104,7 @@ struct DiagnosticsSection: View {
     }
 
     private var displayStatus: String {
-        guard NativeBrightnessBackend.supportsOSVersion(ProcessInfo.processInfo.operatingSystemVersion) else {
+        guard NativeBrightnessBackend.supportsCurrentOS else {
             return "Unsupported on this macOS version"
         }
         if brightness.errorMessage != nil { return "Unavailable. Check the target in Display." }

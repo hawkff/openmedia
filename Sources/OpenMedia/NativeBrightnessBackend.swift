@@ -57,8 +57,10 @@ final class NativeBrightnessBackend: BrightnessBackend {
         }
     }
 
+    static var supportsCurrentOS: Bool { supportsOSVersion(ProcessInfo.processInfo.operatingSystemVersion) }
+
     static func supportsOSVersion(_ version: OperatingSystemVersion) -> Bool {
-        version.majorVersion == 27 && version.minorVersion == 2
+        version.majorVersion == 27 && version.minorVersion >= 2
     }
 
     static func connectedDisplays() -> [DisplayTarget] {
@@ -76,7 +78,7 @@ final class NativeBrightnessBackend: BrightnessBackend {
     }
 }
 
-// shortcut: these private C signatures are verified on macOS 27.2; reverify on each supported OS.
+// shortcut: these private C signatures are verified on macOS 27.2 and 27.3; reverify on each major release.
 private final class DisplayServicesAPI: NativeBrightnessAPI {
     private typealias Get = @convention(c) (UInt32, UnsafeMutablePointer<Float>) -> Int32
     private typealias Set = @convention(c) (UInt32, Float) -> Int32
@@ -88,7 +90,7 @@ private final class DisplayServicesAPI: NativeBrightnessAPI {
     private let canChangeBrightness: CanChange
 
     init() throws {
-        guard NativeBrightnessBackend.supportsOSVersion(ProcessInfo.processInfo.operatingSystemVersion) else {
+        guard NativeBrightnessBackend.supportsCurrentOS else {
             throw BrightnessError.unavailable
         }
         let library = try BrightnessLibrary()

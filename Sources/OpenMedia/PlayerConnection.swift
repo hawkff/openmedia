@@ -1,0 +1,23 @@
+import AppKit
+import PlayerBridge
+
+actor PlayerConnection {
+    static let shared = PlayerConnection()
+
+    func perform(
+        _ action: OMPlayerAction, source: PlayerSource, pid: pid_t, track: (id: String, position: Double), ask: Bool
+    ) async throws -> PlayingTrack? {
+        try Task.checkCancellation()
+        guard let id = source.bundleID, NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == id else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: -600)
+        }
+        let result = try OMPlayerBridge.perform(action, pid: pid, previousTrack: track.id, position: track.position, askAccess: ask)
+        guard let title = result["title"] as? String, let identity = result["id"] as? String else { return nil }
+        return PlayingTrack(
+            id: identity, title: title, artist: result["artist"] as? String ?? "", album: result["album"] as? String ?? "",
+            playing: result["playing"] as? Bool ?? false, artwork: (result["artwork"] as? Data).flatMap(SpotifyArtwork.thumbnail),
+            artworkURL: (result["artworkURL"] as? String).flatMap(URL.init(string:)),
+            time: TrackTime(elapsed: result["elapsed"] as? Double, duration: result["duration"] as? Double)
+        )
+    }
+}

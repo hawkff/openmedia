@@ -7,6 +7,7 @@ enum SettingsPage: String, CaseIterable {
     case input = "Keys"
     case audio = "Sound"
     case display = "Display"
+    case keyboard = "Keyboard light"
     case player = "Now Playing"
     case alerts = "Alerts"
     case general = "General"
@@ -14,9 +15,10 @@ enum SettingsPage: String, CaseIterable {
     var symbol: String {
         switch self {
         case .appearance: "rectangle.topthird.inset.filled"
-        case .input: "keyboard"
+        case .input: "command"
         case .audio: "speaker.wave.2"
         case .display: "display"
+        case .keyboard: "keyboard"
         case .player: "music.note"
         case .alerts: "bell"
         case .general: "gearshape"
@@ -37,7 +39,7 @@ struct SettingsView: View {
     let showMedia: (Bool) -> Void
     @ObservedObject var navigation: SettingsNavigation
     var alerts = DeviceAlerts()
-    var shortcuts = KeyboardShortcuts()
+    var hotKeys = LevelHotKeys()
     @ObservedObject var updates = UpdateChecker.shared
     @State private var confirmReset = false
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -83,9 +85,10 @@ struct SettingsView: View {
                     switch page {
                     case .appearance: appearance
                     case .input:
-                        InputSettings(settings: settings, keys: keys, native: nativeHUD, external: external, shortcuts: shortcuts)
+                        InputSettings(settings: settings, keys: keys, native: nativeHUD, external: external)
                     case .audio: audioSettings
                     case .display: display
+                    case .keyboard: keyboardLight
                     case .player: PlayerSettings(settings: settings, playback: playback, showMedia: showMedia)
                     case .alerts: AlertSettings(settings: settings, alerts: alerts)
                     case .general: general
@@ -166,7 +169,7 @@ struct SettingsView: View {
         Section("Level indicators") {
             Toggle("Show volume", isOn: $settings.volumeHUDEnabled)
             Toggle("Show brightness", isOn: $settings.brightnessHUDEnabled)
-            Toggle("Show keyboard brightness", isOn: $settings.keyboardEnabled)
+            Toggle("Show keyboard light", isOn: $settings.keyboardEnabled)
             if settings.volumeSource == .system || settings.brightnessSource == .system {
                 Button("Choose how hardware keys work…") { navigation.page = .input }
                 Text("By default, macOS shows its own indicator for hardware keys. The controls in OpenMedia use the style above.")
@@ -177,6 +180,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var audioSettings: some View {
         Section("Output") { OutputControls(controller: audio) }
+        LevelShortcutsSection(group: .sound, settings: settings, hotKeys: hotKeys)
         Section("Feedback") {
             Toggle("Play macOS volume feedback", isOn: Binding(get: { sound.feedbackEnabled }, set: { sound.setFeedback($0) }))
             Text("This changes the system-wide sound preference. It stays in effect after OpenMedia quits.").settingsNote()
@@ -191,10 +195,12 @@ struct SettingsView: View {
             Text("The brightness keys and the slider use this display. If you disconnect it, select a display before adjusting brightness again.")
                 .settingsNote()
         }
-        Section("Keyboard") {
-            Toggle("Control built-in keyboard backlight", isOn: $settings.keyboardEnabled)
-            if settings.keyboardEnabled { KeyboardSection(keyboard: keyboard) }
-        }
+        if NativeBrightnessBackend.supportsCurrentOS { LevelShortcutsSection(group: .display, settings: settings, hotKeys: hotKeys) }
+    }
+
+    @ViewBuilder private var keyboardLight: some View {
+        Section { KeyboardSection(keyboard: keyboard) }
+        if NativeBrightnessBackend.supportsCurrentOS { LevelShortcutsSection(group: .keyboard, settings: settings, hotKeys: hotKeys) }
     }
 
     @ViewBuilder private var general: some View {

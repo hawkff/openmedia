@@ -26,7 +26,7 @@ struct DirectKeysTests {
         var steps = [Double]()
         func handle(_ data: Int, subtype: Int = 8, flags: NSEvent.ModifierFlags = []) -> Bool {
             filter.handle(subtype: subtype, data: data, modifiers: flags, resolve: { key in
-                guard !key.isDisplay else { return nil }
+                guard key.group == .sound else { return nil }
                 return { steps.append($0) }
             }, enqueue: { $0($1) })
         }

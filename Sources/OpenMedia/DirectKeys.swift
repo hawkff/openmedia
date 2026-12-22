@@ -3,15 +3,13 @@ import AppKit
 
 /// NX_SUBTYPE_AUX_CONTROL_BUTTON sends a key number and a down/up byte in data1.
 enum LevelKey: Int {
-    case louder = 0, quieter = 1, brighter = 2, dimmer = 3, mute = 7
+    case louder = 0, quieter = 1, brighter = 2, dimmer = 3, mute = 7, backlightUp = 21, backlightDown = 22
 
-    var isDisplay: Bool {
-        self == .brighter || self == .dimmer
-    }
+    var raises: Bool { self == .louder || self == .brighter || self == .backlightUp }
 
     func step(fine: Bool) -> Double {
         let amount = fine ? 1.0 / 64 : 1.0 / 16
-        return self == .quieter || self == .dimmer ? -amount : amount
+        return raises || self == .mute ? amount : -amount
     }
 }
 

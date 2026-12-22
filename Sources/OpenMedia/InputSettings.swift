@@ -6,7 +6,6 @@ struct InputSettings: View {
     @ObservedObject var keys: DirectKeys
     @ObservedObject var native: NativeHUDController
     @ObservedObject var external: ExternalFeedback
-    let shortcuts: KeyboardShortcuts
 
     private var supported: Bool { NativeBrightnessBackend.supportsCurrentOS }
 
@@ -36,6 +35,7 @@ struct InputSettings: View {
                 "Brightness keys", level: "brightness", works: supported, popup: settings.brightnessHUDEnabled,
                 $settings.brightnessSource
             )
+            Text("To add your own shortcuts, open Sound, Display or Keyboard light.").settingsNote()
         }
         if settings.usesDirectKeys {
             Section("OpenMedia key handling") {
@@ -63,7 +63,6 @@ struct InputSettings: View {
                 }
             }
         }
-        if supported { KeyboardKeysSection(settings: settings, shortcuts: shortcuts) }
         if settings.volumeSource == .betterDisplay || settings.brightnessSource == .betterDisplay {
             Section("BetterDisplay") {
                 Text("Enable Dispatch OSD notifications in BetterDisplay. Turn off its own indicators if you see duplicates.").settingsNote()

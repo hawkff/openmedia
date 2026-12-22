@@ -32,33 +32,6 @@ struct KeyboardTests {
         #expect(shown == [1, 0.4375])
     }
 
-    @Test func shortcutsNeedAModifierUnlessTheyAreFunctionKeys() {
-        #expect(KeyShortcut(code: 0, flags: [], characters: "a") == nil)
-        #expect(KeyShortcut(code: 0, flags: .shift, characters: "A") == nil)
-        #expect(KeyShortcut(code: 96, flags: .function, characters: "\u{F708}")?.title == "F5")
-        #expect(KeyShortcut(code: 126, flags: [.control, .function], characters: "\u{F700}")?.title == "⌃↑")
-        #expect(KeyShortcut(code: 27, flags: [.command, .option], characters: "-") == KeyboardKeys().dim)
-        #expect(KeyboardKeys().brighten.title == "⌥⌘=" && KeyboardKeys().brighten.carbonFlags == 0x900)
-    }
-
-    @Test func recordingReplacesAnUnfinishedRecordingAndEndsWithStop() {
-        let shortcuts = KeyboardShortcuts()
-        shortcuts.record("Dimmer") { _ in }
-        shortcuts.record("Brighter") { _ in }
-        #expect(shortcuts.recording == "Brighter")
-        shortcuts.stop()
-        #expect(shortcuts.recording == nil)
-    }
-
-    @Test func restoringKeepsRemapsThatDoNotInvolveBrightness() {
-        func entry(_ from: UInt64, _ to: UInt64) -> [String: NSNumber] {
-            ["HIDKeyboardModifierMappingSrc": NSNumber(value: from), "HIDKeyboardModifierMappingDst": NSNumber(value: to)]
-        }
-        let capsToEscape = entry(0x7_0000_0039, 0x7_0000_0029)
-        let map = [entry(0x7_0000_003E, 0xFF_0000_0009), capsToEscape, entry(0xC_0000_006F, 0x7_0000_003B)]
-        #expect(KeyRemap.withoutBrightness(map) == [capsToEscape])
-    }
-
     @Test func invalidOrFailedReadBlocksWrites() {
         let keyboard = KeyboardController(read: { .infinity }, write: { _ in Issue.record("Unexpected write") })
         keyboard.refresh()

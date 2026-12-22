@@ -41,8 +41,21 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(keyboardEnabled, forKey: "keyboardEnabled"); didChange?() }
     }
 
-    @Published var keyboardKeys: KeyboardKeys {
-        didSet { defaults.set(try? JSONEncoder().encode(keyboardKeys), forKey: "keyboardKeys"); didChange?() }
+    @Published var shortcuts: [LevelGroup: LevelShortcuts] {
+        didSet {
+            for (group, keys) in shortcuts where keys != oldValue[group] {
+                defaults.set(try? JSONEncoder().encode(keys), forKey: group.rawValue + "Keys")
+            }
+            didChange?()
+        }
+    }
+
+    func showsPopup(_ group: LevelGroup) -> Bool {
+        switch group {
+        case .sound: volumeHUDEnabled
+        case .display: brightnessHUDEnabled
+        case .keyboard: keyboardEnabled
+        }
     }
 
     @Published var replaceSystemHUD: Bool {
@@ -204,9 +217,10 @@ final class AppSettings: ObservableObject {
         revealAtNotch = defaults.bool(forKey: "revealAtNotch")
         fitMediaWidth = defaults.bool(forKey: "fitMediaWidth")
         keyboardEnabled = defaults.bool(forKey: "keyboardEnabled")
-        keyboardKeys = defaults.data(forKey: "keyboardKeys").flatMap {
-            try? JSONDecoder().decode(KeyboardKeys.self, from: $0)
-        } ?? KeyboardKeys()
+        shortcuts = Dictionary(uniqueKeysWithValues: LevelGroup.allCases.map { group in
+            let saved = defaults.data(forKey: group.rawValue + "Keys").flatMap { try? JSONDecoder().decode(LevelShortcuts.self, from: $0) }
+            return (group, saved ?? .standard(group))
+        })
         followChosenApp = defaults.bool(forKey: "followChosenApp")
         fullScreenPlayback = defaults.data(forKey: "fullScreenPlayback").flatMap {
             try? JSONDecoder().decode(FullScreenPlayback.self, from: $0)

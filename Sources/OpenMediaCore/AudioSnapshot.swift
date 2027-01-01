@@ -9,19 +9,26 @@ public struct VolumeChannel: Equatable, Sendable {
 }
 
 public struct AudioSnapshot: Equatable, Sendable {
+    public enum Transport: Equatable, Sendable {
+        case bluetooth(modelUID: String?)
+        case other
+    }
+
     public let deviceID: UInt32
     public let deviceName: String
+    public let transport: Transport
     public let channels: [VolumeChannel]
     public let canSetVolume: Bool
     public let isMuted: Bool?
     public let canSetMute: Bool
 
     public init(
-        deviceID: UInt32, deviceName: String, channels: [VolumeChannel],
+        deviceID: UInt32, deviceName: String, transport: Transport = .other, channels: [VolumeChannel],
         canSetVolume: Bool, isMuted: Bool?, canSetMute: Bool
     ) {
         self.deviceID = deviceID
         self.deviceName = deviceName
+        self.transport = transport
         self.channels = channels
         self.canSetVolume = canSetVolume
         self.isMuted = isMuted

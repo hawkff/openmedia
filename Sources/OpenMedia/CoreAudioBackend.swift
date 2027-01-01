@@ -54,7 +54,8 @@ final class CoreAudioBackend: AudioBackend {
             ? (try? numeric(device, muteAddress, initial: UInt32(0))).map { $0 != 0 }
             : nil
         let snapshot = AudioSnapshot(
-            deviceID: device, deviceName: name(device), channels: channels,
+            deviceID: device, deviceName: string(device, kAudioObjectPropertyName) ?? "Audio output",
+            transport: transport(device), channels: channels,
             canSetVolume: !channels.isEmpty && channels.allSatisfy {
                 settable(device, address(
                     kAudioDevicePropertyVolumeScalar,
@@ -196,13 +197,13 @@ final class CoreAudioBackend: AudioBackend {
         )
     }
 
-    private func name(_ device: AudioObjectID) -> String {
-        var property = address(kAudioObjectPropertyName)
+    private func string(_ device: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
+        var property = address(selector)
         var pointer: UnsafeRawPointer?
         var bytes = UInt32(MemoryLayout<UnsafeRawPointer?>.size)
         guard AudioObjectGetPropertyData(device, &property, 0, nil, &bytes, &pointer) == noErr,
               bytes == MemoryLayout<UnsafeRawPointer?>.size, let pointer
-        else { return "Audio output" }
+        else { return nil }
         return Unmanaged<CFString>.fromOpaque(pointer).takeRetainedValue() as String
     }
 
@@ -275,5 +276,14 @@ final class CoreAudioBackend: AudioBackend {
             removeDeviceObservations()
             throw error
         }
+    }
+}
+
+private extension CoreAudioBackend {
+    func transport(_ device: AudioObjectID) -> AudioSnapshot.Transport {
+        guard let type = try? numeric(device, address(kAudioDevicePropertyTransportType), initial: UInt32(0)),
+              type == kAudioDeviceTransportTypeBluetooth || type == kAudioDeviceTransportTypeBluetoothLE
+        else { return .other }
+        return .bluetooth(modelUID: string(device, kAudioDevicePropertyModelUID))
     }
 }

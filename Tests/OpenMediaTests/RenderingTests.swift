@@ -61,9 +61,11 @@ struct RenderingTests {
         }
     }
 
-    private func sampleMeter(style: HUDStyle, value: Double, position: HUDPosition = .bottom) -> HUDView {
+    func sampleMeter(
+        style: HUDStyle, value: Double, position: HUDPosition = .bottom, transport: AudioSnapshot.Transport = .other
+    ) -> HUDView {
         var meter = HUDView(snapshot: AudioSnapshot(
-            deviceID: 1, deviceName: "Output", channels: [.init(element: 0, value: value)],
+            deviceID: 1, deviceName: "Output", transport: transport, channels: [.init(element: 0, value: value)],
             canSetVolume: true, isMuted: value == 0, canSetMute: true
         ), isPreview: false)
         meter.style = style
@@ -236,7 +238,7 @@ struct RenderingTests {
         #expect(!presenter.isVisible)
     }
 
-    private func capture(_ content: some View, dark: Bool, size: NSSize, name: String) async throws {
+    func capture(_ content: some View, dark: Bool, size: NSSize, name: String) async throws {
         _ = NSApplication.shared
         #expect(!NSScreen.screens.isEmpty)
         let view = NSHostingView(

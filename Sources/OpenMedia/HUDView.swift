@@ -5,7 +5,7 @@ struct HUDView: View {
     private let preview: Bool
     private let title: String
     private let meterLabel: String
-    private let symbol: String
+    private let icon: LevelIcon
     private let reading: Double?
     private var status: String?
     private var target: Double? { reading.map { min(1, max(0, $0)) } }
@@ -35,7 +35,7 @@ struct HUDView: View {
         preview = isPreview
         meterLabel = "Volume"
         title = isPreview ? "Volume preview" : meterLabel
-        symbol = snapshot.symbol
+        icon = .volume(snapshot)
         status = snapshot.isMuted == true ? "Muted" : nil
         reading = snapshot.volume.map { snapshot.isMuted == true ? 0 : $0 }
         detail = isPreview && snapshot.deviceID == 0 ? "Sample output" : snapshot.deviceName
@@ -48,11 +48,11 @@ struct HUDView: View {
         meterLabel = title
         switch external.level {
         case let .mute(muted):
-            symbol = muted ? "speaker.slash.fill" : "speaker.wave.2.fill"
+            icon = .system(muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
             status = muted ? "Muted" : "Unmuted"
             reading = nil
         case let .volume(value), let .brightness(value):
-            symbol = external.isBrightness ? "sun.max.fill" : AudioSnapshot.volumeSymbol(value)
+            icon = .system(external.isBrightness ? "sun.max.fill" : AudioSnapshot.volumeSymbol(value))
             reading = (-1 ... 2).contains(value) ? value : nil
         }
     }
@@ -61,7 +61,7 @@ struct HUDView: View {
         preview = isPreview
         meterLabel = "Keyboard"
         title = isPreview ? "Preview keyboard brightness" : "Keyboard brightness"
-        symbol = "light.max"
+        icon = .system("light.max")
         reading = (0 ... 1).contains(value) ? value : nil
         detail = "Built-in keyboard"
     }
@@ -70,7 +70,7 @@ struct HUDView: View {
         preview = isPreview
         meterLabel = "Brightness"
         title = isPreview ? "Preview brightness" : meterLabel
-        symbol = "sun.max.fill"
+        icon = .system("sun.max.fill")
         reading = brightness.percentage == nil ? nil : brightness.value
         detail = brightness.target.name
     }
@@ -135,8 +135,7 @@ struct HUDView: View {
     }
 
     private var glyph: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 16, weight: .semibold))
+        icon.image(size: 16)
             .frame(width: 24, height: 24)
             .contentTransition(.opacity)
     }
@@ -253,8 +252,7 @@ extension HUDView {
     }
 
     private var notchIcon: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 13, weight: .semibold)).frame(width: 20, alignment: .leading)
+        icon.image(size: 13).frame(width: 20, alignment: .leading)
     }
 
     @ViewBuilder private var notchValue: some View {
